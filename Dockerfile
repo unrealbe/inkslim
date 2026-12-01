@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ARG INKSLIM_VERSION=0.1.0-dev
 ARG INKSLIM_COMMIT=unknown
