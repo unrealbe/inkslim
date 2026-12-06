@@ -224,13 +224,13 @@ def test_config_reads_gemini_ocr_correction_flags(monkeypatch):
     monkeypatch.delenv("GEMINI_OCR_CORRECTION", raising=False)
     monkeypatch.delenv("GEMINI_OCR_CONFIDENCE_THRESHOLD", raising=False)
     default_cfg = ConversionConfig.from_env()
-    assert default_cfg.gemini_ocr_correction is True
+    assert default_cfg.gemini_ocr_correction is False
     assert default_cfg.gemini_ocr_confidence_threshold == 75.0
 
-    monkeypatch.setenv("GEMINI_OCR_CORRECTION", "false")
+    monkeypatch.setenv("GEMINI_OCR_CORRECTION", "true")
     monkeypatch.setenv("GEMINI_OCR_CONFIDENCE_THRESHOLD", "68.5")
     custom_cfg = ConversionConfig.from_env()
-    assert custom_cfg.gemini_ocr_correction is False
+    assert custom_cfg.gemini_ocr_correction is True
     assert custom_cfg.gemini_ocr_confidence_threshold == 68.5
 
     monkeypatch.setenv("GEMINI_OCR_CONFIDENCE_THRESHOLD", "105")
