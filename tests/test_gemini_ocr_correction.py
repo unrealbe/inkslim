@@ -60,7 +60,8 @@ def test_extract_low_confidence_paragraphs_filters_and_prioritizes():
     stitched = {
         1: [
             {"paragraph_index": 0, "text": "Native heading text stays untouched", "source": "native", "confidence": 40.0},
-            {"paragraph_index": 1, "text": "High confidence OCR text stays untouched.", "source": "tesseract", "confidence": 88.0},
+            {"paragraph_index": 1, "text": "Mixed native/OCR paragraph must stay untouched.", "source": "mixed", "confidence": 30.0},
+            {"paragraph_index": 2, "text": "High confidence OCR text stays untouched.", "source": "tesseract", "confidence": 88.0},
             {"paragraph_index": 2, "text": "Too short", "source": "tesseract", "confidence": 30.0},
             {"paragraph_index": 3, "text": "42", "source": "tesseract", "confidence": 20.0},
             {"paragraph_index": 4, "text": "Tlie rnarvelous rnornent in tlie book.", "source": "tesseract", "confidence": 62.5},
@@ -74,6 +75,10 @@ def test_extract_low_confidence_paragraphs_filters_and_prioritizes():
 
     candidates = extract_low_confidence_paragraphs(stitched, total_pages=2, confidence_threshold=75.0)
     assert [c["id"] for c in candidates] == ["p1-4", "p2-1"]
+    with pytest.raises(ValueError, match="between 0 and 100"):
+        extract_low_confidence_paragraphs(
+            stitched, total_pages=2, confidence_threshold=101.0
+        )
     assert candidates[0]["prev_context"] == "42"
     assert candidates[1]["prev_context"] == "Another decent OCR paragraph before."
     assert candidates[1]["next_context"] == "And following clear paragraph context."
@@ -213,6 +218,8 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
             {"paragraph_index": 2, "text": "Another line stays intact.", "source": "tesseract", "confidence": 60.0},
             {"paragraph_index": 3, "text": "Native paragraph remains unchanged.", "source": "native", "confidence": 40.0},
             {"paragraph_index": 4, "text": "High confidence OCR paragraph remains unchanged.", "source": "tesseract", "confidence": 90.0},
+            {"paragraph_index": 5, "text": "Mixed native/OCR paragraph remains unchanged.", "source": "mixed", "confidence": 40.0},
+            {"paragraph_index": 6, "text": "Stale confidence paragraph remains unchanged.", "source": "tesseract", "confidence": 61.0},
         ]
     }
     payload = {
@@ -257,6 +264,20 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
                 "corrected_text": "High confidence OCR paragraph changed.",
             },
             {
+                "page_number": 1,
+                "paragraph_index": 5,
+                "confidence": 40.0,
+                "original_text": "Mixed native/OCR paragraph remains unchanged.",
+                "corrected_text": "Mixed native/OCR paragraph changed.",
+            },
+            {
+                "page_number": 1,
+                "paragraph_index": 6,
+                "confidence": 60.0,
+                "original_text": "Stale confidence paragraph remains unchanged.",
+                "corrected_text": "Stale confidence paragraph changed.",
+            },
+            {
                 "page_number": 99,
                 "paragraph_index": 0,
                 "corrected_text": "Out of bounds.",
@@ -271,6 +292,8 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
     assert updated[1][2]["text"] == "Another line stays intact."
     assert updated[1][3]["text"] == "Native paragraph remains unchanged."
     assert updated[1][4]["text"] == "High confidence OCR paragraph remains unchanged."
+    assert updated[1][5]["text"] == "Mixed native/OCR paragraph remains unchanged."
+    assert updated[1][6]["text"] == "Stale confidence paragraph remains unchanged."
     # Original input dictionary must not be mutated in place
     assert stitched[1][0]["text"] == "Tlie rnarvelous tale."
     assert summary == {
@@ -281,6 +304,30 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
         "confidence_threshold": 75.0,
         "model": "gemini-2.5-flash",
     }
+
+
+def test_apply_gemini_ocr_corrections_rejects_changed_threshold():
+    stitched = {
+        1: [
+            {"paragraph_index": 0, "text": "Tlie rnarvelous tale.", "source": "tesseract", "confidence": 60.0}
+        ]
+    }
+    payload = {
+        "confidence_threshold": 75.0,
+        "evaluated_paragraphs": 1,
+        "corrections": [{
+            "page_number": 1,
+            "paragraph_index": 0,
+            "confidence": 60.0,
+            "original_text": "Tlie rnarvelous tale.",
+            "corrected_text": "The marvelous tale.",
+        }],
+    }
+
+    with pytest.raises(ValueError, match="different confidence threshold"):
+        apply_gemini_ocr_corrections(
+            stitched, payload, total_pages=1, confidence_threshold=70.0
+        )
 
 
 def test_config_reads_gemini_ocr_correction_flags(monkeypatch):
@@ -476,7 +523,8 @@ def test_build_ocr_correction_prompt_and_disabled_flag(tmp_path):
     assert "eng" in prompt
     assert "Broken rnornent text." in prompt
     assert "NEVER paraphrase" in prompt
-    assert "untrusted source text" in prompt
+    assert "untrusted source data" in prompt
+    assert "title/filename" in prompt
 
     from conversion.pdf.ocr_processor import PdfOcrJobProcessor
     from conversion.storage import JobStore
