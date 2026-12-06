@@ -44,7 +44,7 @@ class PdfOcrJobProcessor:
         gemini_api_key: str | None = None,
         gemini_model: str = "gemini-2.5-flash",
         gemini_timeout_seconds: int = 30,
-        gemini_ocr_correction: bool = True,
+        gemini_ocr_correction: bool = False,
         gemini_ocr_confidence_threshold: float = 75.0,
     ):
         self.render_limits = render_limits or PDFRenderLimits()
@@ -464,7 +464,7 @@ class PdfConversionJobProcessor:
         gemini_api_key: str | None = None,
         gemini_model: str = "gemini-2.5-flash",
         gemini_timeout_seconds: int = 30,
-        gemini_ocr_correction: bool = True,
+        gemini_ocr_correction: bool = False,
         gemini_ocr_confidence_threshold: float = 75.0,
     ):
         from .processor import PdfAnalysisJobProcessor
