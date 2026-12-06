@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -88,6 +89,8 @@ def _read_float(name: str, default: float, minimum: float) -> float:
         value = float(os.environ.get(name, str(default)))
     except ValueError as exc:
         raise ValueError(f"{name} must be a number") from exc
+    if not math.isfinite(value):
+        raise ValueError(f"{name} must be finite")
     if value < minimum:
         raise ValueError(f"{name} must be at least {minimum}")
     return value
