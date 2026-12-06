@@ -558,6 +558,40 @@ def test_build_ocr_correction_prompt_and_disabled_flag(tmp_path):
         {1: [{"paragraph_index": 0, "text": "Broken rnornent text.", "bbox": [0.1, 0.2, 0.9, 0.3], "confidence": 45.0, "source": "tesseract"}]},
         {"schema_version": 1, "total_pages": 1, "stitched_cross_page_paragraphs": 0, "stitched_transitions": []},
     )
+    # Simulate a job interrupted after Gemini OCR corrections and structure were cached.
+    workspace.save_ai_ocr_corrections({
+        "schema_version": 1,
+        "model": "gemini-2.5-flash",
+        "confidence_threshold": 75.0,
+        "evaluated_paragraphs": 1,
+        "corrections": [{
+            "page_number": 1,
+            "paragraph_index": 0,
+            "confidence": 45.0,
+            "original_text": "Broken rnornent text.",
+            "corrected_text": "Broken moment text.",
+        }],
+    })
+    from conversion.structure import SCHEMA_VERSION as STRUCTURE_SCHEMA_VERSION
+    workspace.save_structure_analysis({
+        "schema_version": STRUCTURE_SCHEMA_VERSION,
+        "total_pages": 1,
+        "paragraph_stitching_schema_version": 1,
+        "suppressed_low_confidence_headings": 0,
+        "chapters": [{
+            "chapter_index": 1,
+            "page_number": 1,
+            "paragraph_index": 0,
+            "title": "Stale AI OCR chapter",
+        }],
+        "chapter_count": 1,
+        "heading_count": 1,
+    })
+    workspace.save_page_structure(1, [])
+    workspace.save_ai_structure_analysis({"chapters": [], "confidence": 0.9})
+    stale_epub = workspace.output_dir / "stale-ai-corrected.epub"
+    stale_epub.write_bytes(b"stale")
+    
     mock_doc = MagicMock()
     mock_doc.__enter__.return_value = mock_doc
     mock_doc.__len__.return_value = 1
@@ -565,8 +599,11 @@ def test_build_ocr_correction_prompt_and_disabled_flag(tmp_path):
     processor = PdfOcrJobProcessor(gemini_api_key="secret-api-key", gemini_ocr_correction=False)
     with patch("conversion.pdf.ocr_processor.open_pdf_document", return_value=mock_doc), \
          patch("conversion.gemini.query_gemini_ocr_corrections") as mock_ocr, \
-         patch("conversion.gemini.query_gemini_structure", return_value={"chapters": [], "confidence": 0.9}):
+         patch("conversion.gemini.query_gemini_structure", return_value={"chapters": [], "confidence": 0.9}) as mock_structure:
         result = processor(job, workspace, store)
     assert result.next_status == JobStatus.COMPLETED
     mock_ocr.assert_not_called()
+    mock_structure.assert_called_once()
     assert workspace.load_ai_ocr_corrections() is None
+    assert "Stale AI OCR chapter" not in str(workspace.load_structure_analysis())
+    assert not stale_epub.exists()
