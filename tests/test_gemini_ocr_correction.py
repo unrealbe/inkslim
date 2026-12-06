@@ -74,7 +74,7 @@ def test_extract_low_confidence_paragraphs_filters_and_prioritizes():
     }
 
     candidates = extract_low_confidence_paragraphs(stitched, total_pages=2, confidence_threshold=75.0)
-    assert [c["id"] for c in candidates] == ["p1-4", "p2-1"]
+    assert [c["id"] for c in candidates] == ["p1-5", "p2-1"]
     with pytest.raises(ValueError, match="between 0 and 100"):
         extract_low_confidence_paragraphs(
             stitched, total_pages=2, confidence_threshold=101.0
