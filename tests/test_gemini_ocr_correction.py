@@ -431,7 +431,7 @@ def test_worker_epub_and_report_integrate_gemini_ocr_corrections_and_caching(tmp
 
     # First complete the job with local-only OCR. Enabling Gemini on a resumed job must
     # invalidate this EPUB instead of letting the generator reuse it unchanged.
-    local_processor = PdfOcrJobProcessor(gemini_ocr_correction=False)
+    local_processor = PdfOcrJobProcessor(gemini_api_key="", gemini_ocr_correction=False)
     with patch("conversion.pdf.ocr_processor.open_pdf_document", return_value=mock_doc):
         local_result = local_processor(job, workspace, store)
     local_epub = Path(local_result.output_path)
