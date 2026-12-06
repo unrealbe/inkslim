@@ -142,6 +142,7 @@ def generate_job_epub(
     *,
     total_pages: int,
     store: JobStore | None = None,
+    gemini_ocr_confidence_threshold: float = 75.0,
 ) -> Path:
     """Build a complete EPUB 3 output from durable checkpoints, including extracted images."""
     if total_pages < 1:
@@ -186,6 +187,7 @@ def generate_job_epub(
                 cleaned_pages,
                 cached_ocr_ai,
                 total_pages=total_pages,
+                confidence_threshold=gemini_ocr_confidence_threshold,
             )
         except Exception as exc:
             logger.warning(
