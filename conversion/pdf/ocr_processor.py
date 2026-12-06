@@ -35,13 +35,22 @@ logger = logging.getLogger(__name__)
 
 def _ocr_cache_matches_threshold(cache: dict, current_threshold: float) -> bool:
     cached_threshold = cache.get("confidence_threshold")
+    if (
+        not isinstance(cached_threshold, (int, float))
+        or isinstance(cached_threshold, bool)
+    ):
+        return False
+    try:
+        cached_value = float(cached_threshold)
+        current_value = float(current_threshold)
+    except (TypeError, ValueError, OverflowError):
+        return False
     return (
-        isinstance(cached_threshold, (int, float))
-        and not isinstance(cached_threshold, bool)
-        and math.isfinite(float(cached_threshold))
+        math.isfinite(cached_value)
+        and math.isfinite(current_value)
         and math.isclose(
-            float(cached_threshold),
-            float(current_threshold),
+            cached_value,
+            current_value,
             rel_tol=0.0,
             abs_tol=1e-9,
         )
@@ -344,6 +353,10 @@ class PdfOcrJobProcessor:
                             language=job.language,
                             title=getattr(job, "title", None) or job.input_name,
                         )
+                        # A successful first-time AI pass can follow an earlier local-only
+                        # attempt. Invalidate its structure and EPUB outputs before saving the
+                        # new cache, otherwise the EPUB generator may reuse the local-only file.
+                        workspace.invalidate_ai_ocr_derived_outputs()
                         workspace.save_ai_ocr_corrections(cached_ocr_ai)
                     except Exception as exc:
                         logger.warning(
