@@ -176,6 +176,7 @@ def test_embedding_oserror_removes_text_only_epub(tmp_path, monkeypatch):
             {"schema_version": 1, "total_pages": total_pages, "stitched_count": 0, "stitched": []},
         ),
         load_structure_analysis=lambda: {},
+        load_ai_ocr_corrections=lambda: None,
         load_page_structure=lambda _page: [],
         save_document_model=lambda _doc: None,
         save_document_language_analysis=lambda _analysis: None,
