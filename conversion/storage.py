@@ -589,6 +589,27 @@ class JobWorkspace:
             self._quarantine_checkpoint(path, 1, "ai-ocr-corrections", "corrupt", exc)
             return None
 
+    def invalidate_ai_ocr_derived_outputs(self) -> None:
+        """Remove OCR-AI-dependent checkpoints and outputs after the feature is disabled or reconfigured.
+
+        The original stitched paragraph checkpoint is retained; it contains the local OCR/native
+        text from which structure and EPUB output can be rebuilt without Gemini OCR corrections.
+        """
+        for path in (
+            self.ai_ocr_corrections_path,
+            self.ai_structure_analysis_path,
+            self.structure_analysis_path,
+            self.document_model_path,
+            self.document_language_analysis_path,
+            self.output_dir / "quality-report.json",
+        ):
+            path.unlink(missing_ok=True)
+
+        for path in self.structure_dir.glob("*.json"):
+            path.unlink(missing_ok=True)
+        for path in self.output_dir.glob("*.epub"):
+            path.unlink(missing_ok=True)
+
     @property
     def document_model_path(self) -> Path:
         return self.output_dir / "document-model.json"

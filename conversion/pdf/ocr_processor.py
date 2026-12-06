@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 from pathlib import Path
 
@@ -32,6 +33,30 @@ from .renderer import PDFRenderLimits, RenderPlanError, render_pdf_page
 logger = logging.getLogger(__name__)
 
 
+def _ocr_cache_matches_threshold(cache: dict, current_threshold: float) -> bool:
+    cached_threshold = cache.get("confidence_threshold")
+    if (
+        not isinstance(cached_threshold, (int, float))
+        or isinstance(cached_threshold, bool)
+    ):
+        return False
+    try:
+        cached_value = float(cached_threshold)
+        current_value = float(current_threshold)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return (
+        math.isfinite(cached_value)
+        and math.isfinite(current_value)
+        and math.isclose(
+            cached_value,
+            current_value,
+            rel_tol=0.0,
+            abs_tol=1e-9,
+        )
+    )
+
+
 class PdfOcrJobProcessor:
     """OCR only pages explicitly classified OCR_REQUIRED; persist each result."""
 
@@ -44,7 +69,7 @@ class PdfOcrJobProcessor:
         gemini_api_key: str | None = None,
         gemini_model: str = "gemini-2.5-flash",
         gemini_timeout_seconds: int = 30,
-        gemini_ocr_correction: bool = True,
+        gemini_ocr_correction: bool = False,
         gemini_ocr_confidence_threshold: float = 75.0,
     ):
         self.render_limits = render_limits or PDFRenderLimits()
@@ -294,7 +319,26 @@ class PdfOcrJobProcessor:
                 if store.is_cancel_requested(job.id):
                     raise JobCancelled("Cancellation requested after paragraph stitching")
 
-                cached_ocr_ai = workspace.load_ai_ocr_corrections()
+                cache_exists = workspace.ai_ocr_corrections_path.exists()
+                cached_ocr_ai = (
+                    workspace.load_ai_ocr_corrections()
+                    if self.gemini_ocr_correction else None
+                )
+                if cache_exists and (
+                    not self.gemini_ocr_correction
+                    or cached_ocr_ai is None
+                    or not _ocr_cache_matches_threshold(
+                        cached_ocr_ai, self.gemini_ocr_confidence_threshold
+                    )
+                ):
+                    logger.info(
+                        "Invalidating cached Gemini OCR outputs for job %s because OCR cleanup "
+                        "is disabled or its confidence threshold changed",
+                        job.id,
+                    )
+                    workspace.invalidate_ai_ocr_derived_outputs()
+                    cached_ocr_ai = None
+
                 if cached_ocr_ai is None and self.gemini_api_key and self.gemini_ocr_correction:
                     try:
                         from ..gemini import query_gemini_ocr_corrections
@@ -309,6 +353,10 @@ class PdfOcrJobProcessor:
                             language=job.language,
                             title=getattr(job, "title", None) or job.input_name,
                         )
+                        # A successful first-time AI pass can follow an earlier local-only
+                        # attempt. Invalidate its structure and EPUB outputs before saving the
+                        # new cache, otherwise the EPUB generator may reuse the local-only file.
+                        workspace.invalidate_ai_ocr_derived_outputs()
                         workspace.save_ai_ocr_corrections(cached_ocr_ai)
                     except Exception as exc:
                         logger.warning(
@@ -328,6 +376,7 @@ class PdfOcrJobProcessor:
                             cached_ocr_ai,
                             total_pages=total_pages,
                             model_name=self.gemini_model,
+                            confidence_threshold=self.gemini_ocr_confidence_threshold,
                         )
                     except Exception as exc:
                         logger.warning(
@@ -420,9 +469,19 @@ class PdfOcrJobProcessor:
                     workspace.save_structure_analysis(structure)
                 if store.is_cancel_requested(job.id):
                     raise JobCancelled("Cancellation requested after document structure detection")
-            output_path = generate_job_epub(job, workspace, total_pages=total_pages, store=store)
+            output_path = generate_job_epub(
+                job,
+                workspace,
+                total_pages=total_pages,
+                store=store,
+                gemini_ocr_confidence_threshold=self.gemini_ocr_confidence_threshold,
+            )
             report_path = build_quality_report(
-                job, workspace, total_pages=total_pages, output_path=output_path
+                job,
+                workspace,
+                total_pages=total_pages,
+                output_path=output_path,
+                gemini_ocr_confidence_threshold=self.gemini_ocr_confidence_threshold,
             )
             return JobExecutionResult(
                 output_path=output_path,
@@ -464,7 +523,7 @@ class PdfConversionJobProcessor:
         gemini_api_key: str | None = None,
         gemini_model: str = "gemini-2.5-flash",
         gemini_timeout_seconds: int = 30,
-        gemini_ocr_correction: bool = True,
+        gemini_ocr_correction: bool = False,
         gemini_ocr_confidence_threshold: float = 75.0,
     ):
         from .processor import PdfAnalysisJobProcessor

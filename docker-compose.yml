@@ -42,7 +42,7 @@ services:
       # - GEMINI_API_KEY=your-api-key-here
       # - GEMINI_MODEL=gemini-2.5-flash          # default; override if needed
       # - GEMINI_TIMEOUT_SECONDS=30              # default; increase for slow networks
-      # - GEMINI_OCR_CORRECTION=true             # set to false to disable OCR text cleanup
+      # - GEMINI_OCR_CORRECTION=true             # explicitly enable OCR text cleanup (default: false)
       # - GEMINI_OCR_CONFIDENCE_THRESHOLD=75     # clean up OCR paragraphs below this confidence (%)
     volumes:
       - conversion-data:/data/conversion

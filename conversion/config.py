@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,7 +25,7 @@ class ConversionConfig:
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
     gemini_timeout_seconds: int = 30
-    gemini_ocr_correction: bool = True
+    gemini_ocr_correction: bool = False
     gemini_ocr_confidence_threshold: float = 75.0
     cwa_ingest_dir: Path | None = None
 
@@ -54,7 +55,7 @@ class ConversionConfig:
             gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip() or None,
             gemini_model=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
             gemini_timeout_seconds=_read_int("GEMINI_TIMEOUT_SECONDS", 30, minimum=1),
-            gemini_ocr_correction=_read_bool("GEMINI_OCR_CORRECTION", True),
+            gemini_ocr_correction=_read_bool("GEMINI_OCR_CORRECTION", False),
             gemini_ocr_confidence_threshold=_read_float(
                 "GEMINI_OCR_CONFIDENCE_THRESHOLD", 75.0, minimum=0.0
             ),
@@ -88,6 +89,8 @@ def _read_float(name: str, default: float, minimum: float) -> float:
         value = float(os.environ.get(name, str(default)))
     except ValueError as exc:
         raise ValueError(f"{name} must be a number") from exc
+    if not math.isfinite(value):
+        raise ValueError(f"{name} must be finite")
     if value < minimum:
         raise ValueError(f"{name} must be at least {minimum}")
     return value

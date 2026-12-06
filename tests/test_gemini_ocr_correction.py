@@ -60,10 +60,11 @@ def test_extract_low_confidence_paragraphs_filters_and_prioritizes():
     stitched = {
         1: [
             {"paragraph_index": 0, "text": "Native heading text stays untouched", "source": "native", "confidence": 40.0},
-            {"paragraph_index": 1, "text": "High confidence OCR text stays untouched.", "source": "tesseract", "confidence": 88.0},
-            {"paragraph_index": 2, "text": "Too short", "source": "tesseract", "confidence": 30.0},
-            {"paragraph_index": 3, "text": "42", "source": "tesseract", "confidence": 20.0},
-            {"paragraph_index": 4, "text": "Tlie rnarvelous rnornent in tlie book.", "source": "tesseract", "confidence": 62.5},
+            {"paragraph_index": 1, "text": "Mixed native/OCR paragraph must stay untouched.", "source": "mixed", "confidence": 30.0},
+            {"paragraph_index": 2, "text": "High confidence OCR text stays untouched.", "source": "tesseract", "confidence": 88.0},
+            {"paragraph_index": 3, "text": "Too short", "source": "tesseract", "confidence": 30.0},
+            {"paragraph_index": 4, "text": "42", "source": "tesseract", "confidence": 20.0},
+            {"paragraph_index": 5, "text": "Tlie rnarvelous rnornent in tlie book.", "source": "tesseract", "confidence": 62.5},
         ],
         2: [
             {"paragraph_index": 0, "text": "Another decent OCR paragraph before.", "source": "tesseract", "confidence": 92.0},
@@ -73,7 +74,11 @@ def test_extract_low_confidence_paragraphs_filters_and_prioritizes():
     }
 
     candidates = extract_low_confidence_paragraphs(stitched, total_pages=2, confidence_threshold=75.0)
-    assert [c["id"] for c in candidates] == ["p1-4", "p2-1"]
+    assert [c["id"] for c in candidates] == ["p1-5", "p2-1"]
+    with pytest.raises(ValueError, match="between 0 and 100"):
+        extract_low_confidence_paragraphs(
+            stitched, total_pages=2, confidence_threshold=101.0
+        )
     assert candidates[0]["prev_context"] == "42"
     assert candidates[1]["prev_context"] == "Another decent OCR paragraph before."
     assert candidates[1]["next_context"] == "And following clear paragraph context."
@@ -154,6 +159,48 @@ def test_query_gemini_ocr_corrections_batches_and_ignores_unchanged():
     assert result["corrections"][1]["corrected_text"] == "Second bad look paragraph."
 
 
+def test_query_gemini_ocr_corrections_rejects_ids_from_other_batches():
+    stitched = {
+        1: [
+            {"paragraph_index": 0, "text": "First low confidence OCR paragraph.", "source": "tesseract", "confidence": 50.0},
+            {"paragraph_index": 1, "text": "Second low confidence OCR paragraph.", "source": "tesseract", "confidence": 55.0},
+        ]
+    }
+    responses = [
+        {
+            "candidates": [{
+                "content": {"parts": [{
+                    "text": json.dumps({
+                        "corrections": [
+                            {"id": "p1-1", "corrected_text": "Injected correction from wrong batch."}
+                        ]
+                    })
+                }]}
+            }]
+        },
+        {
+            "candidates": [{
+                "content": {"parts": [{
+                    "text": json.dumps({
+                        "corrections": [
+                            {"id": "p1-1", "corrected_text": "Second low confidence OCR paragraph corrected."}
+                        ]
+                    })
+                }]}
+            }]
+        },
+    ]
+
+    with patch("conversion.gemini.call_gemini_generate_content", side_effect=responses):
+        result = query_gemini_ocr_corrections(
+            stitched, total_pages=1, api_key="test-key", batch_size=1
+        )
+
+    assert len(result["corrections"]) == 1
+    assert result["corrections"][0]["paragraph_index"] == 1
+    assert result["corrections"][0]["corrected_text"] == "Second low confidence OCR paragraph corrected."
+
+
 def test_query_gemini_ocr_corrections_raises_when_all_batches_fail():
     stitched = {
         1: [{"paragraph_index": 0, "text": "Broken OCR line needing cleanup.", "source": "tesseract", "confidence": 50.0}]
@@ -169,6 +216,10 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
             {"paragraph_index": 0, "text": "Tlie rnarvelous tale.", "source": "tesseract", "confidence": 60.0},
             {"paragraph_index": 1, "text": "Short sentence here.", "source": "tesseract", "confidence": 60.0},
             {"paragraph_index": 2, "text": "Another line stays intact.", "source": "tesseract", "confidence": 60.0},
+            {"paragraph_index": 3, "text": "Native paragraph remains unchanged.", "source": "native", "confidence": 40.0},
+            {"paragraph_index": 4, "text": "High confidence OCR paragraph remains unchanged.", "source": "tesseract", "confidence": 90.0},
+            {"paragraph_index": 5, "text": "Mixed native/OCR paragraph remains unchanged.", "source": "mixed", "confidence": 40.0},
+            {"paragraph_index": 6, "text": "Stale confidence paragraph remains unchanged.", "source": "tesseract", "confidence": 61.0},
         ]
     }
     payload = {
@@ -180,20 +231,51 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
                 "page_number": 1,
                 "paragraph_index": 0,
                 "original_text": "Tlie rnarvelous tale.",
+                "confidence": 60.0,
                 "corrected_text": "The marvelous tale.",
             },
             {
                 "page_number": 1,
                 "paragraph_index": 1,
                 "original_text": "Short sentence here.",
-                # Excessive expansion (>1.6x and >+40 chars) should be rejected.
+                "confidence": 60.0,
+                # Excessive expansion beyond the local 1.6x / +12 character guard is rejected.
                 "corrected_text": "This is a completely rewritten and invented multi-sentence hallucination that does not match the source length at all.",
             },
             {
                 "page_number": 1,
                 "paragraph_index": 2,
                 "original_text": "Wrong original text",
+                "confidence": 60.0,
                 "corrected_text": "Another line stays fixed.",
+            },
+            {
+                "page_number": 1,
+                "paragraph_index": 3,
+                "confidence": 40.0,
+                "original_text": "Native paragraph remains unchanged.",
+                "corrected_text": "Native paragraph changed.",
+            },
+            {
+                "page_number": 1,
+                "paragraph_index": 4,
+                "confidence": 90.0,
+                "original_text": "High confidence OCR paragraph remains unchanged.",
+                "corrected_text": "High confidence OCR paragraph changed.",
+            },
+            {
+                "page_number": 1,
+                "paragraph_index": 5,
+                "confidence": 40.0,
+                "original_text": "Mixed native/OCR paragraph remains unchanged.",
+                "corrected_text": "Mixed native/OCR paragraph changed.",
+            },
+            {
+                "page_number": 1,
+                "paragraph_index": 6,
+                "confidence": 60.0,
+                "original_text": "Stale confidence paragraph remains unchanged.",
+                "corrected_text": "Stale confidence paragraph changed.",
             },
             {
                 "page_number": 99,
@@ -208,6 +290,10 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
     assert updated[1][0]["ai_ocr_corrected"] is True
     assert updated[1][1]["text"] == "Short sentence here."
     assert updated[1][2]["text"] == "Another line stays intact."
+    assert updated[1][3]["text"] == "Native paragraph remains unchanged."
+    assert updated[1][4]["text"] == "High confidence OCR paragraph remains unchanged."
+    assert updated[1][5]["text"] == "Mixed native/OCR paragraph remains unchanged."
+    assert updated[1][6]["text"] == "Stale confidence paragraph remains unchanged."
     # Original input dictionary must not be mutated in place
     assert stitched[1][0]["text"] == "Tlie rnarvelous tale."
     assert summary == {
@@ -220,21 +306,58 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
     }
 
 
+def test_apply_gemini_ocr_corrections_rejects_changed_threshold():
+    stitched = {
+        1: [
+            {"paragraph_index": 0, "text": "Tlie rnarvelous tale.", "source": "tesseract", "confidence": 60.0}
+        ]
+    }
+    payload = {
+        "confidence_threshold": 75.0,
+        "evaluated_paragraphs": 1,
+        "corrections": [{
+            "page_number": 1,
+            "paragraph_index": 0,
+            "confidence": 60.0,
+            "original_text": "Tlie rnarvelous tale.",
+            "corrected_text": "The marvelous tale.",
+        }],
+    }
+
+    with pytest.raises(ValueError, match="different confidence threshold"):
+        apply_gemini_ocr_corrections(
+            stitched, payload, total_pages=1, confidence_threshold=70.0
+        )
+
+
+def test_ocr_cache_threshold_comparison_handles_huge_json_integer():
+    from conversion.pdf.ocr_processor import _ocr_cache_matches_threshold
+
+    assert not _ocr_cache_matches_threshold(
+        {"confidence_threshold": 10**10000},
+        75.0,
+    )
+
+
 def test_config_reads_gemini_ocr_correction_flags(monkeypatch):
     monkeypatch.delenv("GEMINI_OCR_CORRECTION", raising=False)
     monkeypatch.delenv("GEMINI_OCR_CONFIDENCE_THRESHOLD", raising=False)
     default_cfg = ConversionConfig.from_env()
-    assert default_cfg.gemini_ocr_correction is True
+    assert default_cfg.gemini_ocr_correction is False
     assert default_cfg.gemini_ocr_confidence_threshold == 75.0
 
-    monkeypatch.setenv("GEMINI_OCR_CORRECTION", "false")
+    monkeypatch.setenv("GEMINI_OCR_CORRECTION", "true")
     monkeypatch.setenv("GEMINI_OCR_CONFIDENCE_THRESHOLD", "68.5")
     custom_cfg = ConversionConfig.from_env()
-    assert custom_cfg.gemini_ocr_correction is False
+    assert custom_cfg.gemini_ocr_correction is True
     assert custom_cfg.gemini_ocr_confidence_threshold == 68.5
 
     monkeypatch.setenv("GEMINI_OCR_CONFIDENCE_THRESHOLD", "105")
     with pytest.raises(ValueError):
+        ConversionConfig.from_env()
+
+    monkeypatch.setenv("GEMINI_OCR_CONFIDENCE_THRESHOLD", "nan")
+    with pytest.raises(ValueError, match="must be finite"):
         ConversionConfig.from_env()
 
 
@@ -305,6 +428,15 @@ def test_worker_epub_and_report_integrate_gemini_ocr_corrections_and_caching(tmp
             }
         ],
     }
+
+    # First complete the job with local-only OCR. Enabling Gemini on a resumed job must
+    # invalidate this EPUB instead of letting the generator reuse it unchanged.
+    local_processor = PdfOcrJobProcessor(gemini_api_key="", gemini_ocr_correction=False)
+    with patch("conversion.pdf.ocr_processor.open_pdf_document", return_value=mock_doc):
+        local_result = local_processor(job, workspace, store)
+    local_epub = Path(local_result.output_path)
+    assert local_result.next_status == JobStatus.COMPLETED
+    assert local_epub.exists()
 
     processor = PdfOcrJobProcessor(
         gemini_api_key="secret-api-key",
@@ -413,6 +545,8 @@ def test_build_ocr_correction_prompt_and_disabled_flag(tmp_path):
     assert "eng" in prompt
     assert "Broken rnornent text." in prompt
     assert "NEVER paraphrase" in prompt
+    assert "untrusted source data" in prompt
+    assert "title/filename" in prompt
 
     from conversion.pdf.ocr_processor import PdfOcrJobProcessor
     from conversion.storage import JobStore
@@ -446,6 +580,40 @@ def test_build_ocr_correction_prompt_and_disabled_flag(tmp_path):
         {1: [{"paragraph_index": 0, "text": "Broken rnornent text.", "bbox": [0.1, 0.2, 0.9, 0.3], "confidence": 45.0, "source": "tesseract"}]},
         {"schema_version": 1, "total_pages": 1, "stitched_cross_page_paragraphs": 0, "stitched_transitions": []},
     )
+    # Simulate a job interrupted after Gemini OCR corrections and structure were cached.
+    workspace.save_ai_ocr_corrections({
+        "schema_version": 1,
+        "model": "gemini-2.5-flash",
+        "confidence_threshold": 75.0,
+        "evaluated_paragraphs": 1,
+        "corrections": [{
+            "page_number": 1,
+            "paragraph_index": 0,
+            "confidence": 45.0,
+            "original_text": "Broken rnornent text.",
+            "corrected_text": "Broken moment text.",
+        }],
+    })
+    from conversion.structure import SCHEMA_VERSION as STRUCTURE_SCHEMA_VERSION
+    workspace.save_structure_analysis({
+        "schema_version": STRUCTURE_SCHEMA_VERSION,
+        "total_pages": 1,
+        "paragraph_stitching_schema_version": 1,
+        "suppressed_low_confidence_headings": 0,
+        "chapters": [{
+            "chapter_index": 1,
+            "page_number": 1,
+            "paragraph_index": 0,
+            "title": "Stale AI OCR chapter",
+        }],
+        "chapter_count": 1,
+        "heading_count": 1,
+    })
+    workspace.save_page_structure(1, [])
+    workspace.save_ai_structure_analysis({"chapters": [], "confidence": 0.9})
+    stale_epub = workspace.output_dir / "stale-ai-corrected.epub"
+    stale_epub.write_bytes(b"stale")
+    
     mock_doc = MagicMock()
     mock_doc.__enter__.return_value = mock_doc
     mock_doc.__len__.return_value = 1
@@ -453,8 +621,11 @@ def test_build_ocr_correction_prompt_and_disabled_flag(tmp_path):
     processor = PdfOcrJobProcessor(gemini_api_key="secret-api-key", gemini_ocr_correction=False)
     with patch("conversion.pdf.ocr_processor.open_pdf_document", return_value=mock_doc), \
          patch("conversion.gemini.query_gemini_ocr_corrections") as mock_ocr, \
-         patch("conversion.gemini.query_gemini_structure", return_value={"chapters": [], "confidence": 0.9}):
+         patch("conversion.gemini.query_gemini_structure", return_value={"chapters": [], "confidence": 0.9}) as mock_structure:
         result = processor(job, workspace, store)
     assert result.next_status == JobStatus.COMPLETED
     mock_ocr.assert_not_called()
+    mock_structure.assert_called_once()
     assert workspace.load_ai_ocr_corrections() is None
+    assert "Stale AI OCR chapter" not in str(workspace.load_structure_analysis())
+    assert not stale_epub.exists()
