@@ -62,9 +62,9 @@ def test_extract_low_confidence_paragraphs_filters_and_prioritizes():
             {"paragraph_index": 0, "text": "Native heading text stays untouched", "source": "native", "confidence": 40.0},
             {"paragraph_index": 1, "text": "Mixed native/OCR paragraph must stay untouched.", "source": "mixed", "confidence": 30.0},
             {"paragraph_index": 2, "text": "High confidence OCR text stays untouched.", "source": "tesseract", "confidence": 88.0},
-            {"paragraph_index": 2, "text": "Too short", "source": "tesseract", "confidence": 30.0},
-            {"paragraph_index": 3, "text": "42", "source": "tesseract", "confidence": 20.0},
-            {"paragraph_index": 4, "text": "Tlie rnarvelous rnornent in tlie book.", "source": "tesseract", "confidence": 62.5},
+            {"paragraph_index": 3, "text": "Too short", "source": "tesseract", "confidence": 30.0},
+            {"paragraph_index": 4, "text": "42", "source": "tesseract", "confidence": 20.0},
+            {"paragraph_index": 5, "text": "Tlie rnarvelous rnornent in tlie book.", "source": "tesseract", "confidence": 62.5},
         ],
         2: [
             {"paragraph_index": 0, "text": "Another decent OCR paragraph before.", "source": "tesseract", "confidence": 92.0},
