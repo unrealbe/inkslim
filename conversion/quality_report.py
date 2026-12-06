@@ -404,6 +404,7 @@ def build_quality_report(
     total_pages: int,
     generated_at: datetime | None = None,
     output_path: Path | str | None = None,
+    gemini_ocr_confidence_threshold: float = 75.0,
 ) -> Path:
     """Aggregate diagnostics and EPUB statistics without copying recognized book text."""
     if total_pages < 1:
@@ -636,6 +637,7 @@ def build_quality_report(
                     stitched_checkpoint[0],
                     ai_ocr_raw,
                     total_pages=total_pages,
+                    confidence_threshold=gemini_ocr_confidence_threshold,
                 )
             except Exception:
                 ai_ocr_summary = {
