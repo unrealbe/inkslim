@@ -330,6 +330,15 @@ def test_apply_gemini_ocr_corrections_rejects_changed_threshold():
         )
 
 
+def test_ocr_cache_threshold_comparison_handles_huge_json_integer():
+    from conversion.pdf.ocr_processor import _ocr_cache_matches_threshold
+
+    assert not _ocr_cache_matches_threshold(
+        {"confidence_threshold": 10**10000},
+        75.0,
+    )
+
+
 def test_config_reads_gemini_ocr_correction_flags(monkeypatch):
     monkeypatch.delenv("GEMINI_OCR_CORRECTION", raising=False)
     monkeypatch.delenv("GEMINI_OCR_CONFIDENCE_THRESHOLD", raising=False)
@@ -419,6 +428,15 @@ def test_worker_epub_and_report_integrate_gemini_ocr_corrections_and_caching(tmp
             }
         ],
     }
+
+    # First complete the job with local-only OCR. Enabling Gemini on a resumed job must
+    # invalidate this EPUB instead of letting the generator reuse it unchanged.
+    local_processor = PdfOcrJobProcessor(gemini_ocr_correction=False)
+    with patch("conversion.pdf.ocr_processor.open_pdf_document", return_value=mock_doc):
+        local_result = local_processor(job, workspace, store)
+    local_epub = Path(local_result.output_path)
+    assert local_result.next_status == JobStatus.COMPLETED
+    assert local_epub.exists()
 
     processor = PdfOcrJobProcessor(
         gemini_api_key="secret-api-key",
