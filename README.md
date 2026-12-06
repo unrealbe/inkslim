@@ -148,7 +148,7 @@ The supplied docker-compose.yml sets the host port mapping to 8125:8080 and conf
 | MAX_OCR_PAGES | 0 | Maximum OCR page count; 0 means unlimited. |
 | JOB_RETENTION_HOURS | 24 | Retain completed, failed and cancelled jobs for this many hours after completion. |
 | MAX_CONVERSION_STORAGE_MB | 5120 | Admission quota for persistent conversion job workspaces; new uploads return HTTP 507 when full. |
-| GEMINI_API_KEY | empty | Optional Google Gemini API key for opt-in AI structure refinement and low-confidence OCR text cleanup. |
+| GEMINI_API_KEY | empty | Optional Google Gemini API key for AI structure refinement; OCR text cleanup additionally requires `GEMINI_OCR_CORRECTION=true`. |
 | GEMINI_MODEL | gemini-2.5-flash | Gemini model name used for AI structure analysis and OCR text cleanup. |
 | GEMINI_TIMEOUT_SECONDS | 30 | Timeout in seconds for Gemini API requests. |
 | GEMINI_OCR_CORRECTION | false | Explicitly set to `true` to send low-confidence OCR paragraphs to Gemini for proofreading. Existing Gemini structure refinement remains enabled with `GEMINI_API_KEY` alone. |
