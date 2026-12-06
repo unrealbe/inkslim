@@ -232,7 +232,7 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
                 "paragraph_index": 1,
                 "original_text": "Short sentence here.",
                 "confidence": 60.0,
-                # Excessive expansion (>1.6x and >+40 chars) should be rejected.
+                # Excessive expansion beyond the local 1.6x / +12 character guard is rejected.
                 "corrected_text": "This is a completely rewritten and invented multi-sentence hallucination that does not match the source length at all.",
             },
             {
