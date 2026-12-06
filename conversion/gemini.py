@@ -453,11 +453,12 @@ def apply_gemini_structure_refinement(
 
 
 def _is_valid_confidence(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(float(value))
-    )
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def _validate_ocr_confidence_threshold(value: Any) -> float:
