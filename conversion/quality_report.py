@@ -625,6 +625,53 @@ def build_quality_report(
             "affected_page_count": len(pages_without_text),
         })
 
+    ai_ocr_raw = workspace.load_ai_ocr_corrections()
+    if ai_ocr_raw is not None:
+        stitched_checkpoint = workspace.load_stitched_paragraphs(total_pages)
+        if stitched_checkpoint is not None:
+            from .gemini import apply_gemini_ocr_corrections
+
+            try:
+                _, ai_ocr_summary = apply_gemini_ocr_corrections(
+                    stitched_checkpoint[0],
+                    ai_ocr_raw,
+                    total_pages=total_pages,
+                )
+            except Exception:
+                ai_ocr_summary = {
+                    "enabled": True,
+                    "applied": False,
+                    "evaluated_paragraphs": (
+                        ai_ocr_raw.get("evaluated_paragraphs")
+                        if type(ai_ocr_raw.get("evaluated_paragraphs")) is int else 0
+                    ),
+                    "corrected_paragraphs": 0,
+                    "confidence_threshold": ai_ocr_raw.get("confidence_threshold"),
+                    "model": ai_ocr_raw.get("model"),
+                }
+        else:
+            raw_corrections = ai_ocr_raw.get("corrections", [])
+            ai_ocr_summary = {
+                "enabled": True,
+                "applied": len(raw_corrections) > 0,
+                "evaluated_paragraphs": (
+                    ai_ocr_raw.get("evaluated_paragraphs")
+                    if type(ai_ocr_raw.get("evaluated_paragraphs")) is int else 0
+                ),
+                "corrected_paragraphs": len(raw_corrections),
+                "confidence_threshold": ai_ocr_raw.get("confidence_threshold"),
+                "model": ai_ocr_raw.get("model"),
+            }
+    else:
+        ai_ocr_summary = {
+            "enabled": False,
+            "applied": False,
+            "evaluated_paragraphs": 0,
+            "corrected_paragraphs": 0,
+            "confidence_threshold": None,
+            "model": None,
+        }
+
     eligible_pages = total_pages - empty_pages
     report = {
         "schema_version": REPORT_SCHEMA_VERSION,
@@ -653,6 +700,7 @@ def build_quality_report(
             "ai_refined": bool(structure.get("ai_refined", False)) if structure else False,
             "ai_model": structure.get("ai_model") if structure else None,
         },
+        "ai_ocr_corrections": ai_ocr_summary,
         "document_structure": document_structure,
         "images": image_stats,
         "duplicate_covers": image_stats["duplicate_cover_detection"],

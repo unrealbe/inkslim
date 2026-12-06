@@ -1187,6 +1187,18 @@ function showQualityReport(url) {
       (confidence == null ? "n/a" : Number(confidence).toFixed(2) + "%") +
       " · Native: " + (sources.native || 0) + " · Tesseract: " + (sources.tesseract || 0);
     panel.appendChild(diagnostics);
+    const aiOcr = report.ai_ocr_corrections || {};
+    if (aiOcr.enabled) {
+      const aiOcrLine = document.createElement("p");
+      aiOcrLine.className = "meta";
+      aiOcrLine.textContent = aiOcr.evaluated_paragraphs > 0
+        ? "AI OCR text cleanup: " + (aiOcr.corrected_paragraphs || 0) + "/" +
+          aiOcr.evaluated_paragraphs + " low-confidence paragraphs corrected" +
+          (aiOcr.model ? " (" + aiOcr.model + ")" : "")
+        : "AI OCR text cleanup: no low-confidence paragraphs needed correction" +
+          (aiOcr.model ? " (" + aiOcr.model + ")" : "");
+      panel.appendChild(aiOcrLine);
+    }
     const imageStats = report.images || {};
     const imageTitle = document.createElement("h3");
     imageTitle.textContent = "Image preservation";

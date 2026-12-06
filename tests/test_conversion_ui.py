@@ -130,6 +130,14 @@ def test_quality_report_renderer_displays_structure_warning_as_user_facing_text(
             "ai_refined": True,
             "ai_model": "gemini-2.5-flash",
         },
+        "ai_ocr_corrections": {
+            "enabled": True,
+            "applied": True,
+            "evaluated_paragraphs": 4,
+            "corrected_paragraphs": 2,
+            "confidence_threshold": 75.0,
+            "model": "gemini-2.5-flash",
+        },
         "output": {},
     }
     renderer = match.group(0).split("\nfunction renderConversionJob", 1)[0]
@@ -184,6 +192,9 @@ setImmediate(() => {{
   }}
   if (!rendered.includes("Chapter structure: AI-refined (gemini-2.5-flash)")) {{
     throw new Error("AI structure refinement status was not rendered: " + rendered);
+  }}
+  if (!rendered.includes("AI OCR text cleanup: 2/4 low-confidence paragraphs corrected (gemini-2.5-flash)")) {{
+    throw new Error("AI OCR cleanup status was not rendered: " + rendered);
   }}
 }});
 """

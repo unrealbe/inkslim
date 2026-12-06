@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import urllib.error
 import urllib.request
@@ -18,6 +19,9 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+DEFAULT_OCR_CONFIDENCE_THRESHOLD = 75.0
+MAX_OCR_CORRECTION_BATCH_SIZE = 20
+MAX_OCR_CORRECTION_PARAGRAPHS = 200
 
 
 class GeminiError(Exception):
@@ -446,3 +450,295 @@ def apply_gemini_structure_refinement(
         structure_analysis["suggested_author"] = " ".join(suggested_author.split()).strip()
 
     return structure_analysis, new_page_annotations
+
+
+def _is_valid_confidence(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+    )
+
+
+def _neighbor_snippet(paragraphs: list[dict[str, Any]], index: int, step: int) -> str | None:
+    cursor = index + step
+    while 0 <= cursor < len(paragraphs):
+        snippet = " ".join(str(paragraphs[cursor].get("text", "")).split()).strip()
+        if snippet:
+            return snippet[:140]
+        cursor += step
+    return None
+
+
+def extract_low_confidence_paragraphs(
+    stitched_pages: dict[int, list[dict[str, Any]]],
+    total_pages: int,
+    *,
+    confidence_threshold: float = DEFAULT_OCR_CONFIDENCE_THRESHOLD,
+    max_paragraphs: int = MAX_OCR_CORRECTION_PARAGRAPHS,
+) -> list[dict[str, Any]]:
+    """Select OCR-recognized paragraphs below confidence_threshold for conservative cleanup."""
+    if not _is_valid_confidence(confidence_threshold):
+        raise ValueError("confidence_threshold must be a finite number")
+    threshold = float(confidence_threshold)
+    if max_paragraphs < 1:
+        return []
+
+    candidates: list[dict[str, Any]] = []
+    for page_number in range(1, total_pages + 1):
+        paragraphs = stitched_pages.get(page_number, [])
+        for p_idx, paragraph in enumerate(paragraphs):
+            if paragraph.get("source") == "native":
+                continue
+            confidence = paragraph.get("confidence")
+            if not _is_valid_confidence(confidence):
+                continue
+            conf_value = float(confidence)
+            if conf_value < 0.0 or conf_value >= threshold:
+                continue
+
+            text = " ".join(str(paragraph.get("text", "")).split()).strip()
+            if len(text) < 10 or len(text.split()) < 2:
+                continue
+
+            item: dict[str, Any] = {
+                "id": f"p{page_number}-{p_idx}",
+                "page_number": page_number,
+                "paragraph_index": p_idx,
+                "confidence": round(conf_value, 2),
+                "text": text,
+            }
+            prev_text = _neighbor_snippet(paragraphs, p_idx, -1)
+            next_text = _neighbor_snippet(paragraphs, p_idx, 1)
+            if prev_text:
+                item["prev_context"] = prev_text
+            if next_text:
+                item["next_context"] = next_text
+            candidates.append(item)
+
+    if len(candidates) > max_paragraphs:
+        # Prioritize the lowest-confidence passages while restoring reading order afterwards.
+        lowest_first = sorted(
+            candidates,
+            key=lambda entry: (entry["confidence"], entry["page_number"], entry["paragraph_index"]),
+        )[:max_paragraphs]
+        candidates = sorted(
+            lowest_first,
+            key=lambda entry: (entry["page_number"], entry["paragraph_index"]),
+        )
+    return candidates
+
+
+def build_ocr_correction_prompt(
+    batch: list[dict[str, Any]],
+    *,
+    language: str | None = None,
+    title: str | None = None,
+) -> str:
+    """Build a strict prompt instructing Gemini to fix only OCR errors without rewriting."""
+    title_line = f'Book title / filename: "{title}"\n' if title else ""
+    language_line = f'Primary language hint: "{language}"\n' if language else ""
+    items_json = json.dumps(batch, ensure_ascii=False, indent=2)
+    return f"""You are proofreading OCR output from a scanned book.
+{title_line}{language_line}
+Below is a JSON list of paragraphs that had low OCR confidence. Each entry has an `id`, OCR `text`, and optional `prev_context` / `next_context` from adjacent paragraphs.
+
+Rules (strictly follow):
+1. Fix ONLY genuine OCR recognition errors (e.g., confused characters like `rn`/`m`, `l`/`I`/`1`, `0`/`O`, broken diacritics, stray punctuation inside words, or OCR-split words).
+2. Preserve the original language, author style, phrasing, names, numbers, and meaning verbatim.
+3. NEVER paraphrase, summarize, translate, modernize spelling, or invent missing sentences.
+4. If a paragraph is already accurate or too corrupted to recover with high certainty, return the original `text` unchanged (or omit it).
+5. Return ONLY corrected strings for the `id`s listed below. Do not modify or return `prev_context` or `next_context`.
+
+Paragraphs to proofread:
+{items_json}
+
+Respond with ONLY a JSON object matching this schema:
+{{
+  "corrections": [
+    {{
+      "id": "p1-0",
+      "corrected_text": "..."
+    }}
+  ]
+}}
+"""
+
+
+def query_gemini_ocr_corrections(
+    stitched_pages: dict[int, list[dict[str, Any]]],
+    *,
+    total_pages: int,
+    api_key: str,
+    model: str = DEFAULT_GEMINI_MODEL,
+    timeout_seconds: int = 30,
+    confidence_threshold: float = DEFAULT_OCR_CONFIDENCE_THRESHOLD,
+    batch_size: int = MAX_OCR_CORRECTION_BATCH_SIZE,
+    max_paragraphs: int = MAX_OCR_CORRECTION_PARAGRAPHS,
+    language: str | None = None,
+    title: str | None = None,
+    base_url: str = DEFAULT_GEMINI_BASE_URL,
+) -> dict[str, Any]:
+    """Query Gemini API in batches to proofread low-confidence OCR paragraphs."""
+    candidates = extract_low_confidence_paragraphs(
+        stitched_pages,
+        total_pages,
+        confidence_threshold=confidence_threshold,
+        max_paragraphs=max_paragraphs,
+    )
+    if not candidates:
+        return {
+            "schema_version": 1,
+            "model": model,
+            "confidence_threshold": float(confidence_threshold),
+            "evaluated_paragraphs": 0,
+            "corrections": [],
+        }
+
+    step = max(1, batch_size)
+    candidate_by_id = {entry["id"]: entry for entry in candidates}
+    corrections: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    succeeded_batches = 0
+    last_error: Exception | None = None
+
+    for start in range(0, len(candidates), step):
+        batch = candidates[start:start + step]
+        prompt = build_ocr_correction_prompt(batch, language=language, title=title)
+        try:
+            response = call_gemini_generate_content(
+                prompt,
+                api_key=api_key,
+                model=model,
+                timeout_seconds=timeout_seconds,
+                base_url=base_url,
+            )
+            payload = extract_gemini_json_payload(response)
+            raw_items = payload.get("corrections")
+            if not isinstance(raw_items, list):
+                raise GeminiApiError("Gemini OCR correction response missing 'corrections' list")
+        except Exception as exc:
+            last_error = exc
+            logger.warning(
+                "Gemini OCR correction batch (%d-%d) failed: %s",
+                start,
+                start + len(batch) - 1,
+                exc,
+            )
+            continue
+
+        succeeded_batches += 1
+        for item in raw_items:
+            if not isinstance(item, dict):
+                continue
+            item_id = str(item.get("id", "")).strip()
+            if item_id in seen_ids or item_id not in candidate_by_id:
+                continue
+            corrected_raw = item.get("corrected_text")
+            if not isinstance(corrected_raw, str):
+                continue
+            clean_corrected = " ".join(corrected_raw.split()).strip()
+            candidate = candidate_by_id[item_id]
+            if not clean_corrected or clean_corrected == candidate["text"]:
+                continue
+            seen_ids.add(item_id)
+            corrections.append({
+                "page_number": candidate["page_number"],
+                "paragraph_index": candidate["paragraph_index"],
+                "confidence": candidate["confidence"],
+                "original_text": candidate["text"],
+                "corrected_text": clean_corrected,
+            })
+
+    if succeeded_batches == 0 and last_error is not None:
+        if isinstance(last_error, GeminiApiError):
+            raise last_error
+        raise GeminiApiError(f"Gemini OCR correction failed: {last_error}") from last_error
+
+    return {
+        "schema_version": 1,
+        "model": model,
+        "confidence_threshold": float(confidence_threshold),
+        "evaluated_paragraphs": len(candidates),
+        "corrections": corrections,
+    }
+
+
+def apply_gemini_ocr_corrections(
+    stitched_pages: dict[int, list[dict[str, Any]]],
+    ocr_corrections: dict[str, Any],
+    *,
+    total_pages: int,
+    model_name: str | None = None,
+) -> tuple[dict[int, list[dict[str, Any]]], dict[str, Any]]:
+    """Validate and apply cached Gemini OCR corrections onto stitched_pages."""
+    if not isinstance(ocr_corrections, dict):
+        raise ValueError("AI OCR corrections payload must be a dictionary")
+    raw_items = ocr_corrections.get("corrections")
+    if not isinstance(raw_items, list):
+        raise ValueError("AI OCR corrections payload must contain a 'corrections' list")
+
+    updated_pages: dict[int, list[dict[str, Any]]] = {
+        page_number: [dict(p) for p in stitched_pages.get(page_number, [])]
+        for page_number in range(1, total_pages + 1)
+    }
+
+    applied_count = 0
+    seen_keys: set[tuple[int, int]] = set()
+
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        page_number = item.get("page_number")
+        p_idx = item.get("paragraph_index")
+        if type(page_number) is not int or page_number < 1 or page_number > total_pages:
+            continue
+        page_paragraphs = updated_pages.get(page_number, [])
+        if type(p_idx) is not int or p_idx < 0 or p_idx >= len(page_paragraphs):
+            continue
+
+        key = (page_number, p_idx)
+        if key in seen_keys:
+            continue
+
+        corrected_raw = item.get("corrected_text")
+        if not isinstance(corrected_raw, str):
+            continue
+        clean_corrected = " ".join(corrected_raw.split()).strip()
+        if not clean_corrected:
+            continue
+
+        paragraph = page_paragraphs[p_idx]
+        current_text = " ".join(str(paragraph.get("text", "")).split()).strip()
+        if not current_text or clean_corrected == current_text:
+            continue
+
+        expected_original = item.get("original_text")
+        if isinstance(expected_original, str):
+            clean_original = " ".join(expected_original.split()).strip()
+            if clean_original and clean_original != current_text:
+                continue
+
+        # Guard against severe truncation or hallucinated expansion by the LLM.
+        min_len = max(3, int(len(current_text) * 0.5))
+        max_len = max(int(len(current_text) * 1.6), len(current_text) + 40)
+        if len(clean_corrected) < min_len or len(clean_corrected) > max_len:
+            continue
+
+        paragraph["text"] = clean_corrected
+        paragraph["ai_ocr_corrected"] = True
+        seen_keys.add(key)
+        applied_count += 1
+
+    evaluated_raw = ocr_corrections.get("evaluated_paragraphs", 0)
+    evaluated = evaluated_raw if type(evaluated_raw) is int and evaluated_raw >= 0 else 0
+    threshold = ocr_corrections.get("confidence_threshold")
+    summary = {
+        "enabled": True,
+        "applied": applied_count > 0,
+        "evaluated_paragraphs": evaluated,
+        "corrected_paragraphs": applied_count,
+        "confidence_threshold": float(threshold) if _is_valid_confidence(threshold) else None,
+        "model": ocr_corrections.get("model") or model_name,
+    }
+    return updated_pages, summary

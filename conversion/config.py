@@ -24,6 +24,8 @@ class ConversionConfig:
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
     gemini_timeout_seconds: int = 30
+    gemini_ocr_correction: bool = True
+    gemini_ocr_confidence_threshold: float = 75.0
     cwa_ingest_dir: Path | None = None
 
     @property
@@ -52,6 +54,10 @@ class ConversionConfig:
             gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip() or None,
             gemini_model=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
             gemini_timeout_seconds=_read_int("GEMINI_TIMEOUT_SECONDS", 30, minimum=1),
+            gemini_ocr_correction=_read_bool("GEMINI_OCR_CORRECTION", True),
+            gemini_ocr_confidence_threshold=_read_float(
+                "GEMINI_OCR_CONFIDENCE_THRESHOLD", 75.0, minimum=0.0
+            ),
             cwa_ingest_dir=(
                 Path(raw_cwa).expanduser()
                 if (raw_cwa := os.environ.get("CWA_INGEST_DIR", "").strip())
@@ -62,6 +68,8 @@ class ConversionConfig:
             raise ValueError("OCR_WORKERS must remain 1 in conversion V1")
         if config.min_render_dpi > config.pdf_render_dpi:
             raise ValueError("MIN_RENDER_DPI cannot exceed PDF_RENDER_DPI")
+        if config.gemini_ocr_confidence_threshold > 100.0:
+            raise ValueError("GEMINI_OCR_CONFIDENCE_THRESHOLD cannot exceed 100")
         return config
 
 
@@ -83,3 +91,15 @@ def _read_float(name: str, default: float, minimum: float) -> float:
     if value < minimum:
         raise ValueError(f"{name} must be at least {minimum}")
     return value
+
+
+def _read_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    normalized = raw.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be a boolean (true/false)")

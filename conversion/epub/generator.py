@@ -177,6 +177,22 @@ def generate_job_epub(
             "Document-level paragraph stitching data is missing; the job must be processed again.",
         )
     cleaned_pages, _stitching_analysis = stitched_checkpoint
+    cached_ocr_ai = workspace.load_ai_ocr_corrections()
+    if cached_ocr_ai is not None:
+        try:
+            from ..gemini import apply_gemini_ocr_corrections
+
+            cleaned_pages, _ = apply_gemini_ocr_corrections(
+                cleaned_pages,
+                cached_ocr_ai,
+                total_pages=total_pages,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Could not apply cached Gemini OCR corrections for job %s: %s",
+                job.id,
+                exc,
+            )
 
     structure_analysis = workspace.load_structure_analysis()
     if structure_analysis is None:

@@ -566,6 +566,30 @@ class JobWorkspace:
             return None
 
     @property
+    def ai_ocr_corrections_path(self) -> Path:
+        return self.output_dir / "ai-ocr-corrections.json"
+
+    def save_ai_ocr_corrections(self, corrections: dict[str, Any]) -> Path:
+        if not isinstance(corrections, dict):
+            raise ValueError("AI OCR corrections checkpoint must be a dictionary")
+        self._atomic_json(self.ai_ocr_corrections_path, corrections)
+        return self.ai_ocr_corrections_path
+
+    def load_ai_ocr_corrections(self) -> dict[str, Any] | None:
+        path = self.ai_ocr_corrections_path
+        try:
+            with path.open("r", encoding="utf-8") as stream:
+                value = json.load(stream)
+            if not isinstance(value, dict) or not isinstance(value.get("corrections"), list):
+                raise ValueError("AI OCR corrections checkpoint is invalid")
+            return value
+        except FileNotFoundError:
+            return None
+        except (OSError, json.JSONDecodeError, AttributeError, ValueError) as exc:
+            self._quarantine_checkpoint(path, 1, "ai-ocr-corrections", "corrupt", exc)
+            return None
+
+    @property
     def document_model_path(self) -> Path:
         return self.output_dir / "document-model.json"
 

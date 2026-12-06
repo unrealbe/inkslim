@@ -25,6 +25,8 @@ def test_worker_entrypoint_builds_store_processor_and_runs(monkeypatch, tmp_path
             gemini_api_key=None,
             gemini_model="gemini-2.5-flash",
             gemini_timeout_seconds=30,
+            gemini_ocr_correction=True,
+            gemini_ocr_confidence_threshold=75.0,
         ):
             calls["render_limits"] = render_limits
             calls["timeout_seconds"] = timeout_seconds

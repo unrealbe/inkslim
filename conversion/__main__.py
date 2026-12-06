@@ -36,6 +36,8 @@ def main() -> None:
         gemini_api_key=config.gemini_api_key,
         gemini_model=config.gemini_model,
         gemini_timeout_seconds=config.gemini_timeout_seconds,
+        gemini_ocr_correction=config.gemini_ocr_correction,
+        gemini_ocr_confidence_threshold=config.gemini_ocr_confidence_threshold,
     )
     worker = ConversionWorker(
         store,

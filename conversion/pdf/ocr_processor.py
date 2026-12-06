@@ -44,6 +44,8 @@ class PdfOcrJobProcessor:
         gemini_api_key: str | None = None,
         gemini_model: str = "gemini-2.5-flash",
         gemini_timeout_seconds: int = 30,
+        gemini_ocr_correction: bool = True,
+        gemini_ocr_confidence_threshold: float = 75.0,
     ):
         self.render_limits = render_limits or PDFRenderLimits()
         self.engine = engine or TesseractOcrEngine(timeout_seconds=timeout_seconds)
@@ -54,6 +56,8 @@ class PdfOcrJobProcessor:
         )
         self.gemini_model = gemini_model
         self.gemini_timeout_seconds = gemini_timeout_seconds
+        self.gemini_ocr_correction = gemini_ocr_correction
+        self.gemini_ocr_confidence_threshold = gemini_ocr_confidence_threshold
 
     def __call__(self, job: Job, workspace: JobWorkspace, store: JobStore) -> JobExecutionResult:
         try:
@@ -290,6 +294,49 @@ class PdfOcrJobProcessor:
                 if store.is_cancel_requested(job.id):
                     raise JobCancelled("Cancellation requested after paragraph stitching")
 
+                cached_ocr_ai = workspace.load_ai_ocr_corrections()
+                if cached_ocr_ai is None and self.gemini_api_key and self.gemini_ocr_correction:
+                    try:
+                        from ..gemini import query_gemini_ocr_corrections
+
+                        cached_ocr_ai = query_gemini_ocr_corrections(
+                            stitched_pages,
+                            total_pages=total_pages,
+                            api_key=self.gemini_api_key,
+                            model=self.gemini_model,
+                            timeout_seconds=self.gemini_timeout_seconds,
+                            confidence_threshold=self.gemini_ocr_confidence_threshold,
+                            language=job.language,
+                            title=getattr(job, "title", None) or job.input_name,
+                        )
+                        workspace.save_ai_ocr_corrections(cached_ocr_ai)
+                    except Exception as exc:
+                        logger.warning(
+                            "Gemini OCR text correction failed for job %s, "
+                            "using original OCR text: %s",
+                            job.id,
+                            exc,
+                        )
+                        cached_ocr_ai = None
+
+                if cached_ocr_ai is not None:
+                    try:
+                        from ..gemini import apply_gemini_ocr_corrections
+
+                        stitched_pages, _ocr_ai_summary = apply_gemini_ocr_corrections(
+                            stitched_pages,
+                            cached_ocr_ai,
+                            total_pages=total_pages,
+                            model_name=self.gemini_model,
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "Gemini OCR text correction could not be applied for job %s, "
+                            "using original OCR text: %s",
+                            job.id,
+                            exc,
+                        )
+
                 # Structure detection consumes stitched text so paragraph indices
                 # and chapter annotations match the EPUB representation.
                 structure = workspace.load_structure_analysis()
@@ -417,6 +464,8 @@ class PdfConversionJobProcessor:
         gemini_api_key: str | None = None,
         gemini_model: str = "gemini-2.5-flash",
         gemini_timeout_seconds: int = 30,
+        gemini_ocr_correction: bool = True,
+        gemini_ocr_confidence_threshold: float = 75.0,
     ):
         from .processor import PdfAnalysisJobProcessor
 
@@ -433,6 +482,8 @@ class PdfConversionJobProcessor:
             gemini_api_key=gemini_api_key,
             gemini_model=gemini_model,
             gemini_timeout_seconds=gemini_timeout_seconds,
+            gemini_ocr_correction=gemini_ocr_correction,
+            gemini_ocr_confidence_threshold=gemini_ocr_confidence_threshold,
         )
 
     def __call__(self, job: Job, workspace: JobWorkspace, store: JobStore) -> JobExecutionResult:

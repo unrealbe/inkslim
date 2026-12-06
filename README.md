@@ -4,7 +4,7 @@
 
 Inkslim is a small web application for reducing the size of EPUB books and PDF documents before transferring them to an e-reader. It is designed with devices such as the black-and-white Kobo Glo in mind, but includes presets for colour screens and lets you tune the settings.
 
-It runs on your own NAS, Raspberry Pi, home server, or Linux machine. By default, files are processed locally by your Inkslim instance; there is no Inkslim cloud account or hosted conversion service. Optional Gemini chapter-structure refinement sends selected text snippets and structural metadata to Google's API only when you configure an API key.
+It runs on your own NAS, Raspberry Pi, home server, or Linux machine. By default, files are processed locally by your Inkslim instance; there is no Inkslim cloud account or hosted conversion service. Optional Gemini features send selected text snippets and structural metadata (or low-confidence OCR excerpts) to Google's API only when you configure an API key.
 
 ## Contents
 
@@ -148,23 +148,27 @@ The supplied docker-compose.yml sets the host port mapping to 8125:8080 and conf
 | MAX_OCR_PAGES | 0 | Maximum OCR page count; 0 means unlimited. |
 | JOB_RETENTION_HOURS | 24 | Retain completed, failed and cancelled jobs for this many hours after completion. |
 | MAX_CONVERSION_STORAGE_MB | 5120 | Admission quota for persistent conversion job workspaces; new uploads return HTTP 507 when full. |
-| GEMINI_API_KEY | empty | Optional Google Gemini API key for opt-in AI structure and chapter refinement. |
-| GEMINI_MODEL | gemini-2.5-flash | Gemini model name used for AI structure analysis. |
+| GEMINI_API_KEY | empty | Optional Google Gemini API key for opt-in AI structure refinement and low-confidence OCR text cleanup. |
+| GEMINI_MODEL | gemini-2.5-flash | Gemini model name used for AI structure analysis and OCR text cleanup. |
 | GEMINI_TIMEOUT_SECONDS | 30 | Timeout in seconds for Gemini API requests. |
+| GEMINI_OCR_CORRECTION | true | When `GEMINI_API_KEY` is set, proofread low-confidence OCR paragraphs with Gemini; set to `false` to use Gemini for structure refinement only. |
+| GEMINI_OCR_CONFIDENCE_THRESHOLD | 75 | OCR confidence threshold (0–100); only non-native paragraphs strictly below this confidence are eligible for AI cleanup. |
 | CWA_INGEST_DIR | empty | Optional path to your Calibre-Web Automated ingest folder (e.g. `/cwa-book-ingest`). Enables **Send to Calibre-Web** for completed PDF-to-EPUB jobs and optimized EPUB/PDF shrink results. |
 
 Set both BASIC_AUTH_USER and BASIC_AUTH_PASS to enable login. If either is empty, authentication is disabled.
 
-### AI-assisted chapter structure refinement (Optional)
+### AI-assisted chapter structure refinement & OCR cleanup (Optional)
 
-Inkslim uses local heuristics by default and does not contact Gemini unless `GEMINI_API_KEY` is configured on the **worker** service. With a key configured, the PDF-to-EPUB pipeline can make an optional Gemini API request to refine chapter boundaries and navigation.
+Inkslim uses local heuristics by default and does not contact Gemini unless `GEMINI_API_KEY` is configured on the **worker** service. With a key configured, the PDF-to-EPUB pipeline can make optional Gemini API requests to refine chapter boundaries and conservatively proofread low-confidence OCR passages.
 
-- **What AI does:** it reviews candidate headings and short paragraph snippets to identify missed chapter starts and remove likely false positives such as scan noise, running headers, page numbers and publisher artwork. The model may also return suggested book title and author metadata, but these suggestions are currently diagnostic only and do not override EPUB metadata, which is taken from the PDF document information or filename. Gemini refines structure; it does not perform OCR or rewrite the recognized body text.
-- **What is sent:** selected text snippets (up to 1,200 candidates, truncated to 120 characters each), page and paragraph positions, existing detected chapter titles, page count and the working title / uploaded filename. The source PDF and page images are not uploaded by this integration. Because snippets can contain copyrighted book text or personal information present in a document, enable the feature only if you are comfortable sending those excerpts to Google under the terms and privacy settings of your Gemini API account.
-- **Fallback:** if the API is unavailable, times out, rejects the request or returns unusable structure, Inkslim continues with local heuristic detection. A Gemini API failure does not fail the conversion job.
-- **Checkpointing and visibility:** successful AI responses are stored in the job workspace as `ai-structure-analysis.json` and reused when the worker resumes. The quality report and dashboard indicate whether chapter structure was AI-refined and identify the model; otherwise they show local heuristic detection.
+- **What AI does:**
+  - *Chapter structure refinement:* reviews candidate headings and short paragraph snippets to identify missed chapter starts and remove likely false positives such as scan noise, running headers, page numbers and publisher artwork. Suggested book title and author metadata remain diagnostic only and do not override PDF/filename metadata.
+  - *Low-confidence OCR text cleanup (when `GEMINI_OCR_CORRECTION=true`, default when API key is set):* proofreads only OCR paragraphs below `GEMINI_OCR_CONFIDENCE_THRESHOLD` (default `75`) to fix recognition glitches (e.g. broken characters or split words) without paraphrasing, translating or inventing text. Corrections that deviate excessively in length are rejected locally.
+- **What is sent:** for structure refinement, selected text snippets (up to 1,200 candidates, truncated to 120 characters each), positions, existing chapter titles, page count and working title. For OCR cleanup, up to 200 low-confidence OCR paragraphs (with short adjacent neighbor snippets for context) in batches of 20. Native-text paragraphs and pages above the confidence threshold are not sent for OCR cleanup, and the source PDF and page images are never uploaded. Enable the feature only if you are comfortable sending those excerpts to Google under the terms and privacy settings of your Gemini API account.
+- **Fallback:** if the API is unavailable, times out, rejects the request or returns unusable output, Inkslim logs a warning and continues with the local OCR text and heuristic structure detection. A Gemini API failure does not fail the conversion job.
+- **Checkpointing and visibility:** successful AI responses are stored in the job workspace (`ai-ocr-corrections.json` and `ai-structure-analysis.json`) and reused when the worker resumes. The quality report and dashboard show both AI OCR cleanup counts and whether chapter structure was AI-refined.
 
-To enable it, set `GEMINI_API_KEY` in the `worker` service environment and optionally set `GEMINI_MODEL` and `GEMINI_TIMEOUT_SECONDS`. Keep the key out of source control and do not add it to the `web` service unless needed there.
+To enable it, set `GEMINI_API_KEY` in the `worker` service environment and optionally configure `GEMINI_MODEL`, `GEMINI_TIMEOUT_SECONDS`, `GEMINI_OCR_CORRECTION` and `GEMINI_OCR_CONFIDENCE_THRESHOLD`. Keep the key out of source control and do not add it to the `web` service unless needed there.
 
 ### Calibre-Web Automated (CWA) integration (Optional)
 
@@ -329,7 +333,7 @@ The current implementation foundation includes:
 - A separate advisory stage that records likely visible end-of-line hyphenation candidates without automatically changing recognized text.
 - Document-level detection of repeated headers, footers and consistently positioned page numbers, with separate cleaned paragraph checkpoints.
 - Conservative heading and chapter-boundary detection with confidence/reason annotations and durable document/page structure checkpoints.
-- Optional Gemini AI structure refinement (`GEMINI_API_KEY`) for chapter boundary verification and Table of Contents alignment with safe local fallbacks and durable checkpoints.
+- Optional Gemini AI integration (`GEMINI_API_KEY`) for chapter-structure refinement and opt-in low-confidence OCR text cleanup with safe local fallbacks and durable checkpoints.
 - A single OCR worker, page-level timeouts and cooperative cancellation checks between pages.
 
 The worker now runs the complete backend conversion path: PDF analysis, native-text extraction and sampled OCR validation, Tesseract OCR where required, line and paragraph reconstruction, conservative dehyphenation, repeated page-furniture removal, chapter/heading detection, document-model assembly and EPUB 3 generation. It stores resumable checkpoints and marks a job complete only after the EPUB has passed runtime structural validation and a JSON quality report has been written. The report contains page diagnostics and aggregate quality metrics, not recognized book text.
@@ -380,7 +384,7 @@ This is a focused runtime integrity check, not a replacement for the official EP
 - Advisory visible line-end hyphenation detection and conservative soft-hyphen cleanup.
 - Document-level repeated header/footer and page-number detection.
 - Conservative chapter/heading detection and a durable engine-independent document model.
-- Optional Gemini chapter-structure refinement, with local heuristic fallback and a persisted AI-analysis checkpoint.
+- Optional Gemini low-confidence OCR text cleanup and chapter-structure refinement, with local heuristic fallback and persisted AI checkpoints.
 - EPUB 3 generation from conversion jobs, including navigation, chapters, PDF-derived or filename-fallback title/author metadata, and source-page-ordered image placement.
 - Runtime EPUB structural validation before a conversion job is marked complete; official EPUBCheck remains part of CI.
 
@@ -388,7 +392,7 @@ This is a focused runtime integrity check, not a replacement for the official EP
 
 1. Review exact and perceptual duplicate-cover diagnostics against real books; consider any removal only after separate validation. Semantic cover metadata and source-page image ordering are implemented; advertisement candidates no longer force images into a separate end-of-book section.
 2. Benchmark OCR quality and evaluate alternative engines such as PaddleOCR based on measured quality and resource use.
-3. Evaluate optional AI-assisted OCR/text validation as a separate capability from Gemini chapter-structure refinement; local OCR must continue to work without a cloud API key.
+3. Continue benchmarking Gemini OCR cleanup thresholds and alternative local OCR engines such as PaddleOCR based on measured quality and resource use.
 
 Heading detection is intentionally conservative: it currently recognizes explicit multilingual chapter labels, simple numbered headings, known standalone section labels and short all-caps headings. It does not infer typography from PDF font sizes, and it stores annotations separately rather than modifying source text. PDF title and author document information populate EPUB metadata when present; otherwise, a `Title - Author.pdf` filename supplies the fallback. Extracted images retain source-page order. An image is placed after a source text block only when it fits in a clear vertical gap between two text blocks on the same page. A large image (coverage ≥45%) without such a gap is placed before the first text block on its own source page; it is never attached to text on a different page. Images without a reliable anchor on their source page remain in a labelled Illustrations section. Page classification estimates text, scanned text, mixed content, cover candidates, illustration candidates and advertisement candidates. Pages without text or embedded image objects remain unknown because vector drawing content is not inspected. Each estimate includes confidence and reasons. Classification does not alter OCR or discard images. A high-confidence first-page cover candidate is marked using EPUB cover metadata and also appears visibly at the beginning of the first reading chapter. Advertisement classification does not move images into a separate end-of-book section. Duplicate-cover detection is report-only: SHA-256 reports byte-identical extracted images, while a 64-bit difference hash reports visually near-identical candidates when Hamming distance is ≤5, aspect-ratio difference is ≤0.08 and image coverage is ≥40%. These diagnostics never remove images or pages automatically.
 
@@ -512,7 +516,7 @@ Common error responses include 400 for missing or unsupported uploads, 413 for f
 - **Self-hosted processing:** the application does not send documents to an Inkslim cloud service.
 - **Synchronous /shrink processing:** uploads and intermediate outputs for the existing optimization endpoint are kept in a temporary directory and removed when processing finishes or fails.
 - **Background conversion jobs:** the separate PDF-to-EPUB worker stores uploaded job inputs, SQLite job records and intermediate checkpoints in the persistent conversion-data Docker volume. This is local to your own deployment, not an Inkslim cloud service. Automatic cleanup removes terminal jobs after the configured retention period.
-- **Optional Gemini integration:** when `GEMINI_API_KEY` is configured, selected text snippets and structural metadata are sent to the Google Gemini API for chapter-structure refinement. The PDF file and page images are not sent by this feature. Without the key, structure detection remains local. See [AI-assisted chapter structure refinement](#ai-assisted-chapter-structure-refinement-optional) before enabling it.
+- **Optional Gemini integration:** when `GEMINI_API_KEY` is configured, selected text snippets, structural metadata, and (unless `GEMINI_OCR_CORRECTION=false`) low-confidence OCR paragraphs are sent to the Google Gemini API. The PDF file and page images are not sent by this feature. Without the key, OCR and structure detection remain local. See [AI-assisted chapter structure refinement & OCR cleanup](#ai-assisted-chapter-structure-refinement--ocr-cleanup-optional) before enabling it.
 - **Optional CWA integration:** when configured, Inkslim copies the finished output into the locally mounted Calibre-Web Automated ingest folder. This is a local filesystem transfer, not a cloud upload initiated by Inkslim.
 - **Optional Basic Authentication:** disabled by default. Set both BASIC_AUTH_USER and BASIC_AUTH_PASS to require credentials.
 - **Health check:** /healthz is intentionally exempt from Basic Authentication so Docker can check container health.
@@ -625,7 +629,7 @@ The Docker image uses Python 3.12, installs the system tools required by the EPU
     │   ├── __main__.py         # Worker entry point
     │   ├── storage.py          # SQLite job store and durable checkpoints
     │   ├── quality_report.py   # Per-page and aggregate JSON quality report
-    │   ├── gemini.py         # Optional Gemini chapter-structure refinement
+    │   ├── gemini.py         # Optional Gemini structure refinement & OCR cleanup
     │   ├── lines.py            # Deterministic line reconstruction
     │   ├── paragraphs.py       # Geometry-based paragraph reconstruction
     │   ├── dehyphenation.py    # Conservative soft-hyphen cleanup
