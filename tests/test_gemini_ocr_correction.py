@@ -154,6 +154,48 @@ def test_query_gemini_ocr_corrections_batches_and_ignores_unchanged():
     assert result["corrections"][1]["corrected_text"] == "Second bad look paragraph."
 
 
+def test_query_gemini_ocr_corrections_rejects_ids_from_other_batches():
+    stitched = {
+        1: [
+            {"paragraph_index": 0, "text": "First low confidence OCR paragraph.", "source": "tesseract", "confidence": 50.0},
+            {"paragraph_index": 1, "text": "Second low confidence OCR paragraph.", "source": "tesseract", "confidence": 55.0},
+        ]
+    }
+    responses = [
+        {
+            "candidates": [{
+                "content": {"parts": [{
+                    "text": json.dumps({
+                        "corrections": [
+                            {"id": "p1-1", "corrected_text": "Injected correction from wrong batch."}
+                        ]
+                    })
+                }]}
+            }]
+        },
+        {
+            "candidates": [{
+                "content": {"parts": [{
+                    "text": json.dumps({
+                        "corrections": [
+                            {"id": "p1-1", "corrected_text": "Second low confidence OCR paragraph corrected."}
+                        ]
+                    })
+                }]}
+            }]
+        },
+    ]
+
+    with patch("conversion.gemini.call_gemini_generate_content", side_effect=responses):
+        result = query_gemini_ocr_corrections(
+            stitched, total_pages=1, api_key="test-key", batch_size=1
+        )
+
+    assert len(result["corrections"]) == 1
+    assert result["corrections"][0]["paragraph_index"] == 1
+    assert result["corrections"][0]["corrected_text"] == "Second low confidence OCR paragraph corrected."
+
+
 def test_query_gemini_ocr_corrections_raises_when_all_batches_fail():
     stitched = {
         1: [{"paragraph_index": 0, "text": "Broken OCR line needing cleanup.", "source": "tesseract", "confidence": 50.0}]
@@ -169,6 +211,8 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
             {"paragraph_index": 0, "text": "Tlie rnarvelous tale.", "source": "tesseract", "confidence": 60.0},
             {"paragraph_index": 1, "text": "Short sentence here.", "source": "tesseract", "confidence": 60.0},
             {"paragraph_index": 2, "text": "Another line stays intact.", "source": "tesseract", "confidence": 60.0},
+            {"paragraph_index": 3, "text": "Native paragraph remains unchanged.", "source": "native", "confidence": 40.0},
+            {"paragraph_index": 4, "text": "High confidence OCR paragraph remains unchanged.", "source": "tesseract", "confidence": 90.0},
         ]
     }
     payload = {
@@ -180,12 +224,14 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
                 "page_number": 1,
                 "paragraph_index": 0,
                 "original_text": "Tlie rnarvelous tale.",
+                "confidence": 60.0,
                 "corrected_text": "The marvelous tale.",
             },
             {
                 "page_number": 1,
                 "paragraph_index": 1,
                 "original_text": "Short sentence here.",
+                "confidence": 60.0,
                 # Excessive expansion (>1.6x and >+40 chars) should be rejected.
                 "corrected_text": "This is a completely rewritten and invented multi-sentence hallucination that does not match the source length at all.",
             },
@@ -193,7 +239,22 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
                 "page_number": 1,
                 "paragraph_index": 2,
                 "original_text": "Wrong original text",
+                "confidence": 60.0,
                 "corrected_text": "Another line stays fixed.",
+            },
+            {
+                "page_number": 1,
+                "paragraph_index": 3,
+                "confidence": 40.0,
+                "original_text": "Native paragraph remains unchanged.",
+                "corrected_text": "Native paragraph changed.",
+            },
+            {
+                "page_number": 1,
+                "paragraph_index": 4,
+                "confidence": 90.0,
+                "original_text": "High confidence OCR paragraph remains unchanged.",
+                "corrected_text": "High confidence OCR paragraph changed.",
             },
             {
                 "page_number": 99,
@@ -208,6 +269,8 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
     assert updated[1][0]["ai_ocr_corrected"] is True
     assert updated[1][1]["text"] == "Short sentence here."
     assert updated[1][2]["text"] == "Another line stays intact."
+    assert updated[1][3]["text"] == "Native paragraph remains unchanged."
+    assert updated[1][4]["text"] == "High confidence OCR paragraph remains unchanged."
     # Original input dictionary must not be mutated in place
     assert stitched[1][0]["text"] == "Tlie rnarvelous tale."
     assert summary == {
@@ -413,6 +476,7 @@ def test_build_ocr_correction_prompt_and_disabled_flag(tmp_path):
     assert "eng" in prompt
     assert "Broken rnornent text." in prompt
     assert "NEVER paraphrase" in prompt
+    assert "untrusted source text" in prompt
 
     from conversion.pdf.ocr_processor import PdfOcrJobProcessor
     from conversion.storage import JobStore
