@@ -347,6 +347,10 @@ def test_config_reads_gemini_ocr_correction_flags(monkeypatch):
     with pytest.raises(ValueError):
         ConversionConfig.from_env()
 
+    monkeypatch.setenv("GEMINI_OCR_CONFIDENCE_THRESHOLD", "nan")
+    with pytest.raises(ValueError, match="must be finite"):
+        ConversionConfig.from_env()
+
 
 def test_worker_epub_and_report_integrate_gemini_ocr_corrections_and_caching(tmp_path):
     from conversion.pdf.ocr_processor import PdfOcrJobProcessor
