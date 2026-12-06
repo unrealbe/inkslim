@@ -607,12 +607,12 @@ def test_worker_gemini_structure_fallback_on_unusable_response(tmp_path, gemini_
          patch("conversion.pdf.ocr_processor.generate_job_epub", return_value=tmp_path / "out.epub"), \
          patch("conversion.pdf.ocr_processor.build_quality_report", return_value=tmp_path / "report.json"):
 
-        # The fallback must be exercised, not merely inferred from heuristic output.
-        mock_query.assert_called_once()
-
-        # Must not raise GeminiApiError; should complete smoothly using heuristic detection
+        # Must not raise GeminiApiError or malformed confidence errors; should complete smoothly
         result = processor(job, workspace, store)
         assert result.next_status == JobStatus.COMPLETED
+
+        # The fallback must be exercised, not merely inferred from heuristic output.
+        mock_query.assert_called_once()
 
         struct = workspace.load_structure_analysis()
         assert struct["chapter_count"] == 1
