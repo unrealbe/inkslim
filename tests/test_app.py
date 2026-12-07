@@ -153,6 +153,14 @@ def test_basic_auth(client):
     finally:
         app.AUTH_USER = app.AUTH_PASS = ""
 
+def test_basic_auth_rejects_partial_configuration():
+    with pytest.raises(RuntimeError, match="must either both be set or both be empty"):
+        app.validate_auth_config("me", "")
+    with pytest.raises(RuntimeError, match="must either both be set or both be empty"):
+        app.validate_auth_config("", "secret")
+    app.validate_auth_config("", "")
+    app.validate_auth_config("me", "secret")
+
 
 def test_cli_dry_run_does_not_write_anything(tmp_path, big_epub):
     before = sorted(path.name for path in tmp_path.iterdir())
