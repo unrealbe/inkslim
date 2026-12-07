@@ -391,6 +391,14 @@ class PdfOcrJobProcessor:
                 # Structure detection consumes stitched text so paragraph indices
                 # and chapter annotations match the EPUB representation.
                 structure = workspace.load_structure_analysis()
+                if (
+                    structure is not None
+                    and structure.get("schema_version") != STRUCTURE_SCHEMA_VERSION
+                ):
+                    # Gemini structure suggestions are derived from the previous
+                    # structure schema too. Do not reapply a stale AI cache after
+                    # rebuilding with new heading/navigation rules.
+                    workspace.ai_structure_analysis_path.unlink(missing_ok=True)
                 has_all_page_structures = all(
                     workspace.load_page_structure(page_number) is not None
                     for page_number in range(1, total_pages + 1)
