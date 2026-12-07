@@ -155,7 +155,7 @@ The supplied docker-compose.yml sets the host port mapping to 8125:8080 and conf
 | GEMINI_OCR_CONFIDENCE_THRESHOLD | 75 | OCR confidence threshold (0–100); only Tesseract OCR paragraphs strictly below this confidence are eligible for AI cleanup. |
 | CWA_INGEST_DIR | empty | Optional path to your Calibre-Web Automated ingest folder (e.g. `/cwa-book-ingest`). Enables **Send to Calibre-Web** for completed PDF-to-EPUB jobs and optimized EPUB/PDF shrink results. |
 
-Set both BASIC_AUTH_USER and BASIC_AUTH_PASS to enable login. If either is empty, authentication is disabled.
+Set both BASIC_AUTH_USER and BASIC_AUTH_PASS to enable login. Leave both empty to disable authentication. If exactly one is set, Inkslim refuses to start rather than silently running without the intended protection.
 
 ### AI-assisted chapter structure refinement & OCR cleanup (Optional)
 
