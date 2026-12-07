@@ -223,7 +223,7 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
         ]
     }
     payload = {
-        "model": "gemini-2.5-flash",
+        "model": "gemini-3.5-flash-lite",
         "confidence_threshold": 75.0,
         "evaluated_paragraphs": 3,
         "corrections": [
@@ -302,7 +302,7 @@ def test_apply_gemini_ocr_corrections_guards_against_invalid_or_hallucinated_edi
         "evaluated_paragraphs": 3,
         "corrected_paragraphs": 1,
         "confidence_threshold": 75.0,
-        "model": "gemini-2.5-flash",
+        "model": "gemini-3.5-flash-lite",
     }
 
 
@@ -415,7 +415,7 @@ def test_worker_epub_and_report_integrate_gemini_ocr_corrections_and_caching(tmp
 
     mock_ocr_response = {
         "schema_version": 1,
-        "model": "gemini-2.5-flash",
+        "model": "gemini-3.5-flash-lite",
         "confidence_threshold": 75.0,
         "evaluated_paragraphs": 1,
         "corrections": [
@@ -469,7 +469,7 @@ def test_worker_epub_and_report_integrate_gemini_ocr_corrections_and_caching(tmp
         "evaluated_paragraphs": 1,
         "corrected_paragraphs": 1,
         "confidence_threshold": 75.0,
-        "model": "gemini-2.5-flash",
+        "model": "gemini-3.5-flash-lite",
     }
     assert "rnarvelous" not in json.dumps(report)
     assert "marvelous" not in json.dumps(report)
@@ -583,7 +583,7 @@ def test_build_ocr_correction_prompt_and_disabled_flag(tmp_path):
     # Simulate a job interrupted after Gemini OCR corrections and structure were cached.
     workspace.save_ai_ocr_corrections({
         "schema_version": 1,
-        "model": "gemini-2.5-flash",
+        "model": "gemini-3.5-flash-lite",
         "confidence_threshold": 75.0,
         "evaluated_paragraphs": 1,
         "corrections": [{

@@ -328,7 +328,7 @@ def test_query_gemini_structure_integration():
             page_annotations,
             total_pages=1,
             api_key="mock-api-key",
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
         )
         assert result["book_title"] == "Verified Book"
         assert result["chapters"][0]["title"] == "Chapter 1: The Beginning"
@@ -451,7 +451,7 @@ def test_worker_gemini_structure_pipeline_and_caching(tmp_path):
 
     processor = PdfOcrJobProcessor(
         gemini_api_key="secret-api-key",
-        gemini_model="gemini-2.5-flash",
+        gemini_model="gemini-3.5-flash-lite",
     )
 
     with patch("conversion.pdf.ocr_processor.open_pdf_document", return_value=mock_doc), \

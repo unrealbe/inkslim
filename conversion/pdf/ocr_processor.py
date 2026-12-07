@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pypdfium2 as pdfium
 
+from ..gemini import DEFAULT_GEMINI_MODEL
+
 from ..models import Job, JobStatus
 from ..language import ocr_languages_for_selection
 from ..ocr import OcrEngine, OcrError, TesseractOcrEngine
@@ -67,7 +69,7 @@ class PdfOcrJobProcessor:
         engine: OcrEngine | None = None,
         timeout_seconds: int = 120,
         gemini_api_key: str | None = None,
-        gemini_model: str = "gemini-2.5-flash",
+        gemini_model: str = DEFAULT_GEMINI_MODEL,
         gemini_timeout_seconds: int = 30,
         gemini_ocr_correction: bool = False,
         gemini_ocr_confidence_threshold: float = 75.0,
@@ -521,7 +523,7 @@ class PdfConversionJobProcessor:
         timeout_seconds: int = 120,
         native_text_sample_interval: int = 10,
         gemini_api_key: str | None = None,
-        gemini_model: str = "gemini-2.5-flash",
+        gemini_model: str = DEFAULT_GEMINI_MODEL,
         gemini_timeout_seconds: int = 30,
         gemini_ocr_correction: bool = False,
         gemini_ocr_confidence_threshold: float = 75.0,

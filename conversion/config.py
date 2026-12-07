@@ -7,6 +7,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from .gemini import DEFAULT_GEMINI_MODEL
+
 
 @dataclass(frozen=True, slots=True)
 class ConversionConfig:
@@ -23,7 +25,7 @@ class ConversionConfig:
     max_render_dimension: int = 12_000
     native_text_sample_interval: int = 10
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = DEFAULT_GEMINI_MODEL
     gemini_timeout_seconds: int = 30
     gemini_ocr_correction: bool = False
     gemini_ocr_confidence_threshold: float = 75.0
@@ -53,7 +55,7 @@ class ConversionConfig:
             max_render_dimension=_read_int("MAX_RENDER_DIMENSION", 12_000, minimum=1),
             native_text_sample_interval=_read_int("NATIVE_TEXT_SAMPLE_INTERVAL", 10, minimum=1),
             gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip() or None,
-            gemini_model=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
+            gemini_model=os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL,
             gemini_timeout_seconds=_read_int("GEMINI_TIMEOUT_SECONDS", 30, minimum=1),
             gemini_ocr_correction=_read_bool("GEMINI_OCR_CORRECTION", False),
             gemini_ocr_confidence_threshold=_read_float(
