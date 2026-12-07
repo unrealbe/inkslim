@@ -93,7 +93,7 @@ def test_contents_page_is_excluded_and_cannot_create_false_chapters():
 
     analysis, annotations = detect_document_structure(pages, total_pages=35)
 
-    assert analysis["schema_version"] == 2
+    assert analysis["schema_version"] == 3
     assert analysis["page_roles"] == {"1": "contents"}
     assert analysis["excluded_pages"] == [1]
     assert analysis["exclusion_reasons"]["1"] == "contents_heading_and_page_numbered_entries"
