@@ -100,7 +100,10 @@ def call_gemini_generate_content(
     req = urllib.request.Request(
         url,
         data=raw_data,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key.strip(),
+        },
         method="POST",
     )
 
