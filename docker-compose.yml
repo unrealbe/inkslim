@@ -40,7 +40,7 @@ services:
       # Optional: AI-assisted chapter structure refinement & low-confidence OCR cleanup via Gemini.
       # Provide your API key to enable. The pipeline is fully functional without it.
       # - GEMINI_API_KEY=your-api-key-here
-      # - GEMINI_MODEL=gemini-2.5-flash          # default; override if needed
+      # - GEMINI_MODEL=gemini-3.5-flash-lite          # default; override if needed
       # - GEMINI_TIMEOUT_SECONDS=30              # default; increase for slow networks
       # - GEMINI_OCR_CORRECTION=true             # explicitly enable OCR text cleanup (default: false)
       # - GEMINI_OCR_CONFIDENCE_THRESHOLD=75     # clean up OCR paragraphs below this confidence (%)
