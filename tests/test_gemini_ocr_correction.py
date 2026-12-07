@@ -340,15 +340,19 @@ def test_ocr_cache_threshold_comparison_handles_huge_json_integer():
 
 
 def test_config_reads_gemini_ocr_correction_flags(monkeypatch):
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
     monkeypatch.delenv("GEMINI_OCR_CORRECTION", raising=False)
     monkeypatch.delenv("GEMINI_OCR_CONFIDENCE_THRESHOLD", raising=False)
     default_cfg = ConversionConfig.from_env()
+    assert default_cfg.gemini_model == "gemini-3.5-flash-lite"
     assert default_cfg.gemini_ocr_correction is False
     assert default_cfg.gemini_ocr_confidence_threshold == 75.0
 
+    monkeypatch.setenv("GEMINI_MODEL", "custom-gemini-model")
     monkeypatch.setenv("GEMINI_OCR_CORRECTION", "true")
     monkeypatch.setenv("GEMINI_OCR_CONFIDENCE_THRESHOLD", "68.5")
     custom_cfg = ConversionConfig.from_env()
+    assert custom_cfg.gemini_model == "custom-gemini-model"
     assert custom_cfg.gemini_ocr_correction is True
     assert custom_cfg.gemini_ocr_confidence_threshold == 68.5
 
