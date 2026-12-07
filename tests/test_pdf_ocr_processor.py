@@ -251,6 +251,7 @@ def test_legacy_structure_checkpoint_is_rebuilt_once_for_heading_confidence(tmp_
     workspace = store.workspace(job.id)
     structure = workspace.load_structure_analysis()
     assert structure is not None
+    structure["schema_version"] = 2
     structure.pop("suppressed_low_confidence_headings")
     workspace.save_structure_analysis(structure)
     # A cached Gemini structure result may contain headings accepted under the
