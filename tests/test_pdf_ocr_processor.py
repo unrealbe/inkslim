@@ -253,6 +253,9 @@ def test_legacy_structure_checkpoint_is_rebuilt_once_for_heading_confidence(tmp_
     assert structure is not None
     structure.pop("suppressed_low_confidence_headings")
     workspace.save_structure_analysis(structure)
+    # A cached Gemini structure result may contain headings accepted under the
+    # old rules. It must be discarded when the structure schema changes.
+    workspace.save_ai_structure_analysis({"chapters": [{"title": "ISBN13"}]})
 
     original_detect = ocr_processor.detect_document_structure
     rebuild_calls = []
@@ -274,6 +277,7 @@ def test_legacy_structure_checkpoint_is_rebuilt_once_for_heading_confidence(tmp_
     rebuilt = workspace.load_structure_analysis()
     assert rebuilt is not None
     assert "suppressed_low_confidence_headings" in rebuilt
+    assert workspace.load_ai_structure_analysis() is None
     assert len(rebuild_calls) == 1
 
     # A second resume sees the migrated checkpoint and must reuse it.
