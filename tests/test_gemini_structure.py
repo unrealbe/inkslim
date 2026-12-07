@@ -328,7 +328,7 @@ def test_query_gemini_structure_integration():
             page_annotations,
             total_pages=1,
             api_key="mock-api-key",
-            model="gemini-3.5-flash-lite",
+            model=DEFAULT_GEMINI_MODEL,
         )
         assert result["book_title"] == "Verified Book"
         assert result["chapters"][0]["title"] == "Chapter 1: The Beginning"
