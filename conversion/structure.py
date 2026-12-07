@@ -33,6 +33,10 @@ _TOC_LABELS = {
     "contents", "table of contents", "content", "inhoud", "inhoudsopgave",
     "sommaire", "table des matieres", "inhalt", "inhaltsverzeichnis", "indice",
 }
+# These are front-matter/marketing labels, not meaningful navigation targets.
+# Keep this deliberately narrow: don't suppress arbitrary short uppercase text.
+_NON_NAVIGATION_LABELS = {"newsletter"}
+_ISBN_LINE = re.compile(r"^isbn(?:\b|\s*[:#]).*$", re.IGNORECASE)
 _TOC_ENTRY = re.compile(
     r"^.{3,100}?(?:\.{2,}|…+|\s+)\s*(?:\d{1,4}|[ivxlcdm]{1,8})$",
     re.IGNORECASE,
@@ -130,6 +134,10 @@ def _classify(
     clean = " ".join(text.split()).strip()
     normalized = _normalize(clean)
     if not 3 <= len(clean) <= 100 or _TERMINAL.search(clean) or box[1] > 0.82 or box[3] < 0.02:
+        return None
+    # ISBN metadata and a standalone newsletter label are commonly mistaken for
+    # display headings by the all-caps heuristic, creating junk EPUB TOC entries.
+    if normalized in _NON_NAVIGATION_LABELS or _ISBN_LINE.fullmatch(clean):
         return None
 
     shape_only = False
