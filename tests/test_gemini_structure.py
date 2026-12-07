@@ -88,9 +88,11 @@ def test_call_gemini_generate_content_success():
         assert "candidates" in result
         mock_urlopen.assert_called_once()
         req = mock_urlopen.call_args[0][0]
-        assert "key=secret-key" in req.full_url
+        assert "key=" not in req.full_url
+        assert "secret-key" not in req.full_url
         assert req.get_method() == "POST"
         assert req.headers["Content-type"] == "application/json"
+        assert req.get_header("X-goog-api-key") == "secret-key"
 
 
 def test_call_gemini_generate_content_http_error():

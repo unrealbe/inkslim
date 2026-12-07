@@ -46,6 +46,17 @@ if not SCRIPT.is_file():
     raise RuntimeError(f"epub-shrink.sh not found at {SCRIPT}")
 AUTH_USER = os.environ.get("BASIC_AUTH_USER", "")
 AUTH_PASS = os.environ.get("BASIC_AUTH_PASS", "")
+
+
+def validate_auth_config(username: str, password: str) -> None:
+    """Reject partial Basic Auth configuration instead of silently disabling login."""
+    if bool(username) != bool(password):
+        raise RuntimeError(
+            "BASIC_AUTH_USER and BASIC_AUTH_PASS must either both be set or both be empty"
+        )
+
+
+validate_auth_config(AUTH_USER, AUTH_PASS)
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
 APP_VERSION = os.environ.get("INKSLIM_VERSION", "0.1.0-dev").removeprefix("v")
 APP_COMMIT = os.environ.get("INKSLIM_COMMIT", "unknown")
