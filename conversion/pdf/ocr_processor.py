@@ -400,8 +400,7 @@ class PdfOcrJobProcessor:
                     or structure.get("total_pages") != total_pages
                     or structure.get("schema_version") != STRUCTURE_SCHEMA_VERSION
                     or structure.get("paragraph_stitching_schema_version") != 1
-                    # Schema version 2 predates OCR-confidence heading suppression. Rebuild
-                    # legacy checkpoints once without bumping the persisted schema version.
+                    # Older checkpoints predate current heading rules.
                     or "suppressed_low_confidence_headings" not in structure
                     or not has_all_page_structures
                 )
@@ -409,7 +408,6 @@ class PdfOcrJobProcessor:
                     # Gemini structure suggestions are derived from the structure
                     # and annotations. Never reuse them when either is rebuilt.
                     workspace.ai_structure_analysis_path.unlink(missing_ok=True)
-                if rebuild_structure:
                     structure, page_annotations = detect_document_structure(
                         stitched_pages, total_pages=total_pages
                     )
