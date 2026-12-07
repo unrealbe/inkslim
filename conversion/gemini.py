@@ -81,7 +81,7 @@ def call_gemini_generate_content(
     if timeout_seconds <= 0:
         raise ValueError("timeout_seconds must be positive")
 
-    url = f"{base_url.rstrip('/')}/models/{model}:generateContent?key={api_key.strip()}"
+    url = f"{base_url.rstrip('/')}/models/{model}:generateContent"
     request_body = {
         "contents": [
             {
