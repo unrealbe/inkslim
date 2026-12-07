@@ -10,7 +10,7 @@ import re
 import unicodedata
 from typing import Any
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 # Headings that are recognized only by their shape (a leading number, or short capitals) are
 # accepted from OCR text only when the OCR was reasonably sure about it. Artwork, spines and
 # logos give fragments such as "4 x Pa > a x oe I z m" that otherwise become chapters.
@@ -36,7 +36,7 @@ _TOC_LABELS = {
 # These are front-matter/marketing labels, not meaningful navigation targets.
 # Keep this deliberately narrow: don't suppress arbitrary short uppercase text.
 _NON_NAVIGATION_LABELS = {"newsletter"}
-_ISBN_LINE = re.compile(r"^isbn(?:\b|\s*[:#]).*$", re.IGNORECASE)
+_ISBN_LINE = re.compile(r"^isbn(?:[- ]?(?:10|13))?(?:\b|\s*[:#]).*$", re.IGNORECASE)
 _TOC_ENTRY = re.compile(
     r"^.{3,100}?(?:\.{2,}|…+|\s+)\s*(?:\d{1,4}|[ivxlcdm]{1,8})$",
     re.IGNORECASE,
