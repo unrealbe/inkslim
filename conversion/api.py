@@ -229,7 +229,7 @@ def get_conversion(job_id: str):
 def get_conversion_events(job_id: str):
     job = _job_or_404(job_id)
     if isinstance(job, tuple):
-        return job
+        return _no_store(job[0]), job[1]
     try:
         after_id = int(request.args.get("after_id", "0"))
         limit = int(request.args.get("limit", "50"))
@@ -239,9 +239,9 @@ def get_conversion_events(job_id: str):
             raise ValueError
         events = _store().list_job_events(job.id, after_id=after_id, limit=limit)
     except ValueError:
-        return jsonify(error="after_id must be non-negative and limit must be between 1 and 100."), 400
+        return _no_store(jsonify(error="after_id must be non-negative and limit must be between 1 and 100.")), 400
     except JobNotFoundError:
-        return jsonify(error="Conversion job not found."), 404
+        return _no_store(jsonify(error="Conversion job not found.")), 404
     next_after_id = events[-1]["id"] if events else after_id
     return _no_store(jsonify(events=events, next_after_id=next_after_id))
 
