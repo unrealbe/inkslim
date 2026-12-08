@@ -1243,6 +1243,19 @@ def test_future_sqlite_schema_version_fails_safely(tmp_path):
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 99
 
 
+def test_unimplemented_sqlite_schema_upgrade_fails_without_advancing_version(tmp_path, monkeypatch):
+    database = tmp_path / "future-migration.sqlite3"
+    jobs_dir = tmp_path / "jobs"
+    JobStore(database, jobs_dir)
+
+    monkeypatch.setattr("conversion.storage.SCHEMA_VERSION", 3)
+    with pytest.raises(RuntimeError, match="No migration path"):
+        JobStore(database, jobs_dir)
+
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+
+
 def test_sqlite_schema_migration_failure_rolls_back_completely(tmp_path, monkeypatch):
     database = tmp_path / "rollback.sqlite3"
     jobs_dir = tmp_path / "jobs"
