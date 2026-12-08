@@ -474,19 +474,20 @@ def test_worker_gemini_structure_pipeline_and_caching(tmp_path):
         assert struct["ai_refined"] is True
         assert struct["chapter_count"] == 2
 
-    # Second run: test that cached AI checkpoint is used without re-querying Gemini
+    # Second run: a missing page annotation invalidates derived AI structure and EPUB
+    # outputs, so Gemini must refine the rebuilt structure again.
     # Simulate a structure rebuild by deleting page 2 structure
     workspace.page_structure_path(2).unlink()
     assert workspace.load_page_structure(2) is None
 
     with patch("conversion.pdf.ocr_processor.open_pdf_document", return_value=mock_doc), \
-         patch("conversion.gemini.query_gemini_structure") as mock_query_again, \
+         patch("conversion.gemini.query_gemini_structure", return_value=gemini_data) as mock_query_again, \
          patch("conversion.pdf.ocr_processor.generate_job_epub", return_value=tmp_path / "out.epub"), \
          patch("conversion.pdf.ocr_processor.build_quality_report", return_value=tmp_path / "report.json"):
 
         result2 = processor(job, workspace, store)
         assert result2.next_status == JobStatus.COMPLETED
-        mock_query_again.assert_not_called()
+        mock_query_again.assert_called_once()
 
         # Restored structure analysis still reflects AI refinement
         struct2 = workspace.load_structure_analysis()
