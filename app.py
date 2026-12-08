@@ -1135,9 +1135,7 @@ async function loadJobActivity(item) {
     );
     if (!response.ok) throw new Error("Could not load activity log.");
     const payload = await response.json();
-    if ((payload.events || []).length) {
-      list.querySelectorAll(".job-activity-empty").forEach(row => row.remove());
-    }
+    list.querySelectorAll(".job-activity-empty").forEach(row => row.remove());
     for (const event of payload.events || []) {
       const row = document.createElement("li");
       const time = document.createElement("time");
@@ -1158,6 +1156,7 @@ async function loadJobActivity(item) {
       list.appendChild(empty);
     }
   } catch (error) {
+    list.querySelectorAll(".job-activity-empty").forEach(row => row.remove());
     const failed = document.createElement("li");
     failed.className = "job-activity-empty err";
     failed.textContent = error.message;
