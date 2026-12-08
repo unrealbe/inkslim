@@ -83,7 +83,7 @@ def test_worker_runs_ocr_after_analysis_and_saves_page_result(tmp_path):
     assert stitched[0][1][0]["text"] == "Dit is herkende tekst"
     assert structure is not None
     assert structure["chapter_count"] == 0
-    assert structure["schema_version"] == 2
+    assert structure["schema_version"] == 3
     assert structure["paragraph_stitching_schema_version"] == 1
     assert page_structure == []
 
@@ -241,7 +241,7 @@ def test_legacy_structure_checkpoint_is_rebuilt_once_for_heading_confidence(tmp_
     store = JobStore(tmp_path / "jobs.sqlite3", tmp_path / "jobs")
     job = store.create_job(source, source.name)
     worker = ConversionWorker(
-        store, PdfConversionJobProcessor(engine=FakeOcrEngine()), worker_id="legacy"
+        store, PdfConversionJobProcessor(engine=FakeOcrEngine(), gemini_api_key=""), worker_id="legacy"
     )
 
     assert worker.run_once()
@@ -251,8 +251,14 @@ def test_legacy_structure_checkpoint_is_rebuilt_once_for_heading_confidence(tmp_
     workspace = store.workspace(job.id)
     structure = workspace.load_structure_analysis()
     assert structure is not None
+    structure["schema_version"] = 2
     structure.pop("suppressed_low_confidence_headings")
     workspace.save_structure_analysis(structure)
+    # A cached Gemini structure result may contain headings accepted under the
+    # old rules. It must be discarded when the structure schema changes.
+    workspace.save_ai_structure_analysis({"chapters": [{"title": "ISBN13"}]})
+    stale_epub = workspace.output_dir / "stale-before-structure-migration.epub"
+    stale_epub.write_bytes(b"stale EPUB")
 
     original_detect = ocr_processor.detect_document_structure
     rebuild_calls = []
@@ -274,6 +280,8 @@ def test_legacy_structure_checkpoint_is_rebuilt_once_for_heading_confidence(tmp_
     rebuilt = workspace.load_structure_analysis()
     assert rebuilt is not None
     assert "suppressed_low_confidence_headings" in rebuilt
+    assert workspace.load_ai_structure_analysis() is None
+    assert not stale_epub.exists()
     assert len(rebuild_calls) == 1
 
     # A second resume sees the migrated checkpoint and must reuse it.

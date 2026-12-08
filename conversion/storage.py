@@ -517,7 +517,7 @@ class JobWorkspace:
         return self.output_dir / "structure-analysis.json"
 
     def save_structure_analysis(self, analysis: dict[str, Any]) -> Path:
-        if analysis.get("schema_version") not in {1, 2}:
+        if analysis.get("schema_version") not in {1, 2, 3}:
             raise ValueError("Unsupported structure analysis schema version")
         self._atomic_json(self.structure_analysis_path, analysis)
         return self.structure_analysis_path
@@ -528,7 +528,7 @@ class JobWorkspace:
             with path.open("r", encoding="utf-8") as stream:
                 value = json.load(stream)
             if (
-                value.get("schema_version") not in {1, 2}
+                value.get("schema_version") not in {1, 2, 3}
                 or type(value.get("total_pages")) is not int
                 or value["total_pages"] < 1
                 or not isinstance(value.get("chapters"), list)
@@ -597,6 +597,22 @@ class JobWorkspace:
         """
         for path in (
             self.ai_ocr_corrections_path,
+            self.ai_structure_analysis_path,
+            self.structure_analysis_path,
+            self.document_model_path,
+            self.document_language_analysis_path,
+            self.output_dir / "quality-report.json",
+        ):
+            path.unlink(missing_ok=True)
+
+        for path in self.structure_dir.glob("*.json"):
+            path.unlink(missing_ok=True)
+        for path in self.output_dir.glob("*.epub"):
+            path.unlink(missing_ok=True)
+
+    def invalidate_structure_derived_outputs(self) -> None:
+        """Remove outputs derived from structure before rebuilding its annotations."""
+        for path in (
             self.ai_structure_analysis_path,
             self.structure_analysis_path,
             self.document_model_path,
