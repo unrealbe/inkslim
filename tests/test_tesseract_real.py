@@ -12,6 +12,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pikepdf
 import pypdfium2 as pdfium
 import pytest
 from reportlab.lib.utils import ImageReader
@@ -170,6 +171,56 @@ def test_rotated_scanned_pdf_survives_pdfium_render_and_tesseract_ocr(tmp_path, 
             assert analysis.render_dpi == 200
 
             rendered_path = tmp_path / f"rendered-{angle}.png"
+            render_pdf_page(page, rendered_path, limits=limits)
+        finally:
+            page.close()
+    finally:
+        document.close()
+
+    result = TesseractOcrEngine(timeout_seconds=120).recognize(
+        rendered_path, ["nld"], page_number=1
+    )
+    assert agreement(DUTCH_LINES, result) >= 0.95
+
+
+
+@pytest.mark.parametrize("angle", [90, 180, 270])
+def test_pdf_rotate_metadata_survives_pdfium_render_and_tesseract_ocr(tmp_path, angle):
+    """Exercise scanner-style /Rotate metadata on an otherwise upright scanned image."""
+    source_image = page_image(DUTCH_LINES)
+    source_pdf = tmp_path / "scan-source.pdf"
+    rotated_pdf = tmp_path / f"scan-metadata-rotate-{angle}.pdf"
+    page_width = source_image.width * 72 / 200
+    page_height = source_image.height * 72 / 200
+    pdf_canvas = canvas.Canvas(str(source_pdf), pagesize=(page_width, page_height))
+    pdf_canvas.drawImage(
+        ImageReader(source_image),
+        0,
+        0,
+        width=page_width,
+        height=page_height,
+    )
+    pdf_canvas.showPage()
+    pdf_canvas.save()
+    source_image.close()
+
+    # Some scanners store orientation in the page dictionary instead of rotating
+    # the embedded image pixels. PDFium must honor this metadata when rendering.
+    with pikepdf.open(source_pdf) as pdf:
+        pdf.pages[0].obj["/Rotate"] = angle
+        pdf.save(rotated_pdf)
+
+    limits = PDFRenderLimits(dpi=200, minimum_dpi=200)
+    document = pdfium.PdfDocument(str(rotated_pdf))
+    try:
+        page = document[0]
+        try:
+            assert page.get_rotation() == angle
+            analysis = analyze_pdf_page(page, 1, render_limits=limits)
+            assert analysis.decision.value == "ocr_required"
+            assert analysis.render_dpi == 200
+
+            rendered_path = tmp_path / f"metadata-rendered-{angle}.png"
             render_pdf_page(page, rendered_path, limits=limits)
         finally:
             page.close()
