@@ -104,8 +104,8 @@ def test_activity_log_fetches_incrementally_and_bounds_polling_errors():
     script = f"""
 class Element {{
   constructor() {{ this.children = []; this.dataset = {{}}; this.textContent = ""; this.className = ""; }}
-  append(...items) {{ this.children.push(...items); }}
-  appendChild(item) {{ this.children.push(item); }}
+  append(...items) {{ for (const item of items) item.parent = this; this.children.push(...items); }}
+  appendChild(item) {{ item.parent = this; this.children.push(item); }}
   querySelectorAll(selector) {{
     return selector === ".job-activity-empty"
       ? this.children.filter(item => item.className.includes("job-activity-empty")) : [];
