@@ -1076,8 +1076,8 @@ class JobStore:
     ) -> list[dict[str, Any]]:
         """Return a bounded, stable page of lifecycle events for one job."""
         normalized_id = str(uuid.UUID(job_id))
-        if after_id < 0:
-            raise ValueError("after_id cannot be negative")
+        if not 0 <= after_id <= 9_223_372_036_854_775_807:
+            raise ValueError("after_id must fit a non-negative SQLite integer")
         if not 1 <= limit <= 100:
             raise ValueError("limit must be between 1 and 100")
         with self._connect() as connection:
