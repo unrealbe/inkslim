@@ -1194,8 +1194,26 @@ def test_schema_v1_is_upgraded_to_v2_without_losing_jobs(tmp_path):
     upgraded = JobStore(database, jobs_dir)
     assert upgraded.get_job(job.id).status is JobStatus.QUEUED
     assert [event["event_type"] for event in upgraded.list_job_events(job.id)] == []
+    assert upgraded.claim_next_job("upgrade-worker") is not None
+    assert [event["event_type"] for event in upgraded.list_job_events(job.id)] == ["analyzing"]
     with sqlite3.connect(database) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+
+
+def test_job_event_rows_cascade_delete_with_terminal_job(tmp_path):
+    database = tmp_path / "cascade.sqlite3"
+    jobs_dir = tmp_path / "jobs"
+    store = JobStore(database, jobs_dir)
+    source = tmp_path / "cascade.pdf"
+    source.write_bytes(b"%PDF-1.7 cascade")
+    job = store.create_job(source, source.name)
+    assert store.request_cancel(job.id) is True
+    assert store.delete_job(job.id) is True
+    with sqlite3.connect(database) as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM job_events WHERE job_id = ?", (job.id,)
+        ).fetchone()[0]
+    assert count == 0
 
 
 def test_latest_sqlite_schema_startup_is_a_noop(tmp_path, monkeypatch):
