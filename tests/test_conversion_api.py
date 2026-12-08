@@ -110,7 +110,7 @@ def test_conversion_activity_events_endpoint_is_paginated_and_not_cached(api_cli
     ]
 
 
-@pytest.mark.parametrize("query", ["?after_id=-1", "?limit=0", "?limit=101", "?limit=nope"])
+@pytest.mark.parametrize("query", ["?after_id=-1", "?after_id=999999999999999999999999", "?limit=0", "?limit=101", "?limit=nope"])
 def test_conversion_activity_events_endpoint_validates_pagination(api_client, tmp_path, query):
     created = submit(api_client, pdf_bytes(tmp_path)).get_json()
     response = api_client.get(f"/api/conversions/{created['id']}/events{query}")
