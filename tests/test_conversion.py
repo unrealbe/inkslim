@@ -1087,7 +1087,10 @@ def test_old_sqlite_jobs_schema_is_migrated_without_losing_existing_jobs(tmp_pat
 
     with sqlite3.connect(database) as connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-    assert version == 1
+    assert version == 2
+
+    events = store.list_job_events(job_id)
+    assert [event["event_type"] for event in events] == ["queued"]
 
     assert store.claim_next_job("migration-test-worker") is not None
     assert store.mark_ready_for_ocr(job_id) is True
@@ -1104,9 +1107,91 @@ def test_fresh_sqlite_database_is_created_at_latest_schema_version(tmp_path):
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'jobs'"
         ).fetchone()
 
-    assert version == 1
+    assert version == 2
     assert table is not None
+    with sqlite3.connect(database) as connection:
+        event_table = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_events'"
+        ).fetchone()
+    assert event_table is not None
     assert store.list_jobs() == []
+
+
+
+def test_activity_events_record_lifecycle_transitions_without_page_progress_noise(store, tmp_path):
+    job = make_job(store, tmp_path)
+    assert store.claim_next_job("activity-worker") is not None
+    store.update_progress(
+        job.id, status=JobStatus.ANALYZING, current_page=1,
+        total_pages=4, completed_pages=1, message="Analyzing page 1",
+    )
+    store.update_progress(
+        job.id, status=JobStatus.ANALYZING, current_page=2,
+        total_pages=4, completed_pages=2, message="Analyzing page 2",
+    )
+    assert store.mark_ready_for_ocr(job.id) is True
+    claimed = store.claim_next_job("activity-worker")
+    assert claimed is not None and claimed.id == job.id
+    store.update_progress(
+        job.id, status=JobStatus.OCR, current_page=1,
+        total_pages=4, completed_pages=1, message="OCR page 1",
+    )
+
+    events = store.list_job_events(job.id)
+    assert [event["event_type"] for event in events] == [
+        "queued", "analyzing", "ready_for_ocr", "ocr"
+    ]
+    assert [event["id"] for event in events] == sorted(event["id"] for event in events)
+    assert events[1]["details"] == {"previous_status": "queued"}
+
+
+def test_activity_events_record_active_cancellation_request(store, tmp_path):
+    job = make_job(store, tmp_path)
+    store.claim_next_job("activity-worker")
+
+    assert store.request_cancel(job.id) is True
+    events = store.list_job_events(job.id)
+    assert [event["event_type"] for event in events] == [
+        "queued", "analyzing", "cancellation_requested"
+    ]
+    assert events[-1]["status"] == "analyzing"
+
+
+def test_activity_event_pagination_and_validation(store, tmp_path):
+    job = make_job(store, tmp_path)
+    store.claim_next_job("activity-worker")
+    store.mark_ready_for_ocr(job.id)
+    first = store.list_job_events(job.id, limit=2)
+    second = store.list_job_events(job.id, after_id=first[-1]["id"], limit=2)
+
+    assert len(first) == 2
+    assert len(second) == 1
+    assert second[0]["event_type"] == "ready_for_ocr"
+    with pytest.raises(ValueError, match="after_id"):
+        store.list_job_events(job.id, after_id=-1)
+    with pytest.raises(ValueError, match="limit"):
+        store.list_job_events(job.id, limit=101)
+
+
+def test_schema_v1_is_upgraded_to_v2_without_losing_jobs(tmp_path):
+    database = tmp_path / "v1.sqlite3"
+    jobs_dir = tmp_path / "jobs"
+    store = JobStore(database, jobs_dir)
+    source = tmp_path / "legacy-v1.pdf"
+    source.write_bytes(b"%PDF-1.7 legacy")
+    job = store.create_job(source, source.name)
+
+    with sqlite3.connect(database) as connection:
+        connection.execute("DROP TRIGGER IF EXISTS trg_jobs_event_insert")
+        connection.execute("DROP TRIGGER IF EXISTS trg_jobs_event_status")
+        connection.execute("DROP TABLE IF EXISTS job_events")
+        connection.execute("PRAGMA user_version = 1")
+
+    upgraded = JobStore(database, jobs_dir)
+    assert upgraded.get_job(job.id).status is JobStatus.QUEUED
+    assert [event["event_type"] for event in upgraded.list_job_events(job.id)] == []
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
 
 
 def test_latest_sqlite_schema_startup_is_a_noop(tmp_path, monkeypatch):
@@ -1121,7 +1206,7 @@ def test_latest_sqlite_schema_startup_is_a_noop(tmp_path, monkeypatch):
     JobStore(database, jobs_dir)
 
     with sqlite3.connect(database) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
 
 
 def test_future_sqlite_schema_version_fails_safely(tmp_path):
