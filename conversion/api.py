@@ -222,7 +222,28 @@ def get_conversion(job_id: str):
     job = _job_or_404(job_id)
     if isinstance(job, tuple):
         return job
-    return jsonify(_job_json(job))
+    return _no_store(jsonify(_job_json(job)))
+
+
+@conversion_api.get("/<job_id>/events")
+def get_conversion_events(job_id: str):
+    job = _job_or_404(job_id)
+    if isinstance(job, tuple):
+        return job
+    try:
+        after_id = int(request.args.get("after_id", "0"))
+        limit = int(request.args.get("limit", "50"))
+        if after_id < 0:
+            raise ValueError
+        if not 1 <= limit <= 100:
+            raise ValueError
+        events = _store().list_job_events(job.id, after_id=after_id, limit=limit)
+    except ValueError:
+        return jsonify(error="after_id must be non-negative and limit must be between 1 and 100."), 400
+    except JobNotFoundError:
+        return jsonify(error="Conversion job not found."), 404
+    next_after_id = events[-1]["id"] if events else after_id
+    return _no_store(jsonify(events=events, next_after_id=next_after_id))
 
 
 @conversion_api.delete("/<job_id>")
