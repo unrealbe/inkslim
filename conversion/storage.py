@@ -1423,17 +1423,18 @@ class JobStore:
                        progress_message = ? WHERE id = ?""",
                     (now, "Cancellation requested; stopping after the current page", job_id),
                 )
-                connection.execute(
-                    """INSERT INTO job_events
-                       (job_id, event_type, status, message, created_at)
-                       VALUES (?, 'cancellation_requested', ?, ?, ?)""",
-                    (
-                        job_id,
-                        status.value,
-                        "Cancellation requested; stopping after the current page",
-                        now,
-                    ),
-                )
+                if not row["cancellation_requested"]:
+                    connection.execute(
+                        """INSERT INTO job_events
+                           (job_id, event_type, status, message, created_at)
+                           VALUES (?, 'cancellation_requested', ?, ?, ?)""",
+                        (
+                            job_id,
+                            status.value,
+                            "Cancellation requested; stopping after the current page",
+                            now,
+                        ),
+                    )
             connection.commit()
         return True
 
