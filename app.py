@@ -1124,7 +1124,11 @@ function conversionMeta(item,message,isError=false) {
 async function loadJobActivity(item) {
   const activity = item.querySelector(".job-activity");
   const list = item.querySelector(".job-activity-events");
-  if (!activity || !list || !item.dataset.jobId || item.dataset.activityLoading === "true") return;
+  if (!activity || !list || !item.dataset.jobId) return;
+  if (item.dataset.activityLoading === "true") {
+    if (item.dataset.terminal === "true") item._activityReload = true;
+    return;
+  }
   item.dataset.activityLoading = "true";
   try {
     const afterId = Number(item.dataset.activityAfterId || 0);
@@ -1133,6 +1137,10 @@ async function loadJobActivity(item) {
       "/events?after_id=" + afterId + "&limit=50",
       {cache:"no-store"}
     );
+    if (response.status === 404) {
+      item.dataset.activityGone = "true";
+      throw new Error("This conversion no longer exists.");
+    }
     if (!response.ok) throw new Error("Could not load activity log.");
     const payload = await response.json();
     list.querySelectorAll(".job-activity-empty").forEach(row => row.remove());
@@ -1142,7 +1150,7 @@ async function loadJobActivity(item) {
       time.dateTime = event.created_at || "";
       const parsed = event.created_at ? new Date(event.created_at) : null;
       time.textContent = parsed && !Number.isNaN(parsed.getTime())
-        ? parsed.toLocaleTimeString() : "";
+        ? parsed.toLocaleString() : "";
       const message = document.createElement("span");
       message.textContent = event.message || event.event_type || "Job updated";
       row.append(time,message);
@@ -1163,7 +1171,13 @@ async function loadJobActivity(item) {
     list.appendChild(failed);
   } finally {
     item.dataset.activityLoading = "false";
-    if (activity.open && item.dataset.terminal !== "true" && item.isConnected) {
+    if (item._activityReload && activity.open && item.isConnected) {
+      item._activityReload = false;
+      loadJobActivity(item);
+    } else if (
+      activity.open && item.dataset.terminal !== "true" &&
+      item.dataset.activityGone !== "true" && item.isConnected
+    ) {
       item._activityTimer = window.setTimeout(() => loadJobActivity(item),4000);
     }
   }
@@ -1582,6 +1596,7 @@ async function submitConversion(file) {
     if (!response.ok) throw new Error(job.error || "Could not create conversion job.");
     item.dataset.jobId = job.id;
     item.querySelector(".job-identity").textContent = "Job " + job.id.slice(0,8);
+    if (item.querySelector(".job-activity")?.open) loadJobActivity(item);
     const saved = savedConversionJobs().filter(entry => entry.id !== job.id);
     saved.push({id:job.id,name:file.name});
     saveConversionJobs(saved);
