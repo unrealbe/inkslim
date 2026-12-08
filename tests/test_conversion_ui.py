@@ -95,12 +95,12 @@ def test_activity_log_fetches_incrementally_and_bounds_polling_errors():
     app.AUTH_USER = app.AUTH_PASS = ""
     html = app.app.test_client().get("/").get_data(as_text=True)
     match = re.search(
-        r"async function loadJobActivity\\(item\\) \\{.*?\\n\\}\\nfunction terminalConversion",
+        r"async function loadJobActivity\(item\) \{.*?\n\}\nfunction terminalConversion",
         html,
         re.DOTALL,
     )
     assert match is not None
-    loader = match.group(0).split("\\nfunction terminalConversion", 1)[0]
+    loader = match.group(0).split("\nfunction terminalConversion", 1)[0]
     script = f"""
 class Element {{
   constructor() {{ this.children = []; this.dataset = {{}}; this.textContent = ""; this.className = ""; }}
