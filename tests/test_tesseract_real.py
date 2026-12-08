@@ -12,15 +12,15 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pypdfium2 as pdfium
 import pytest
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 from conversion.models import QualityStatus
+from conversion.ocr.tesseract import TesseractOcrEngine
 from conversion.pdf.analyzer import analyze_pdf_page
 from conversion.pdf.renderer import PDFRenderLimits, render_pdf_page
-import pypdfium2 as pdfium
-from conversion.ocr.tesseract import TesseractOcrEngine
 from ocr_fixtures import DUTCH_LINES, ENGLISH_LINES, accent_font_path, page_image
 
 
@@ -141,12 +141,9 @@ def test_multi_block_page_has_unique_paragraph_numbers(ocr):
     assert len({b.line_number for b in blocks}) == len(blocks)
 
 
-
 @pytest.mark.parametrize("angle", [90, 180, 270])
 def test_rotated_scanned_pdf_survives_pdfium_render_and_tesseract_ocr(tmp_path, angle):
     """Exercise the real PDF render -> OCR path, not just Tesseract on a rotated PNG."""
-    from ocr_fixtures import page_image
-
     source_image = page_image(DUTCH_LINES).rotate(angle, expand=True)
     pdf_path = tmp_path / f"rotated-{angle}.pdf"
     page_width = source_image.width * 72 / 200
