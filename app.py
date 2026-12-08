@@ -754,6 +754,12 @@ INDEX_HTML = """<!doctype html>
   }
   button.job-button:disabled { opacity:.5; cursor:not-allowed; }
   .job-actions a.btn { margin-top:0; }
+  .job-activity { margin-top:10px; border-top:1px solid var(--line); padding-top:8px; }
+  .job-activity summary { color:var(--muted); font-size:.88rem; cursor:pointer; }
+  .job-activity-events { margin:8px 0 0; padding:0 0 0 18px; }
+  .job-activity-events li { border:0; padding:4px 0; font-size:.86rem; }
+  .job-activity-events time { color:var(--muted); margin-right:6px; }
+  .job-activity-empty { color:var(--muted); font-size:.85rem; margin:8px 0 0; }
   .history-header {
     display:flex; justify-content:space-between; align-items:center;
     gap:12px; margin-bottom:8px; font-weight:600;
@@ -1090,7 +1096,21 @@ function conversionItem(id,name,initialMessage="Loading job status...") {
   progress.setAttribute("aria-label","Conversion progress");
   const actions = document.createElement("div");
   actions.className = "job-actions";
-  item.append(title,identity,meta,progress,actions);
+  const activity = document.createElement("details");
+  activity.className = "job-activity";
+  const activitySummary = document.createElement("summary");
+  activitySummary.textContent = "Activity log";
+  const activityEvents = document.createElement("ol");
+  activityEvents.className = "job-activity-events";
+  activity.append(activitySummary,activityEvents);
+  activity.addEventListener("toggle",() => {
+    if (activity.open) loadJobActivity(item);
+    else if (item._activityTimer) {
+      window.clearTimeout(item._activityTimer);
+      item._activityTimer = null;
+    }
+  });
+  item.append(title,identity,meta,progress,actions,activity);
   conversionList.prepend(item);
   conversionResults.hidden = false;
   updateConversionHistoryState();
@@ -1100,6 +1120,67 @@ function conversionMeta(item,message,isError=false) {
   const meta = item.querySelector(".job-status");
   meta.textContent = message;
   meta.classList.toggle("err",isError);
+}
+async function loadJobActivity(item) {
+  const activity = item.querySelector(".job-activity");
+  const list = item.querySelector(".job-activity-events");
+  if (!activity || !list || !item.dataset.jobId) return;
+  if (item.dataset.activityLoading === "true") {
+    if (item.dataset.terminal === "true") item._activityReload = true;
+    return;
+  }
+  item.dataset.activityLoading = "true";
+  try {
+    const afterId = Number(item.dataset.activityAfterId || 0);
+    const response = await fetch(
+      "/api/conversions/" + encodeURIComponent(item.dataset.jobId) +
+      "/events?after_id=" + afterId + "&limit=50",
+      {cache:"no-store"}
+    );
+    if (response.status === 404) {
+      item.dataset.activityGone = "true";
+      throw new Error("This conversion no longer exists.");
+    }
+    if (!response.ok) throw new Error("Could not load activity log.");
+    const payload = await response.json();
+    list.querySelectorAll(".job-activity-empty").forEach(row => row.remove());
+    for (const event of payload.events || []) {
+      const row = document.createElement("li");
+      const time = document.createElement("time");
+      time.dateTime = event.created_at || "";
+      const parsed = event.created_at ? new Date(event.created_at) : null;
+      time.textContent = parsed && !Number.isNaN(parsed.getTime())
+        ? parsed.toLocaleString() : "";
+      const message = document.createElement("span");
+      message.textContent = event.message || event.event_type || "Job updated";
+      row.append(time,message);
+      list.appendChild(row);
+    }
+    item.dataset.activityAfterId = String(payload.next_after_id || afterId);
+    if (!list.children.length) {
+      const empty = document.createElement("li");
+      empty.className = "job-activity-empty";
+      empty.textContent = "No activity recorded yet.";
+      list.appendChild(empty);
+    }
+  } catch (error) {
+    list.querySelectorAll(".job-activity-empty").forEach(row => row.remove());
+    const failed = document.createElement("li");
+    failed.className = "job-activity-empty err";
+    failed.textContent = error.message;
+    list.appendChild(failed);
+  } finally {
+    item.dataset.activityLoading = "false";
+    if (item._activityReload && activity.open && item.isConnected) {
+      item._activityReload = false;
+      loadJobActivity(item);
+    } else if (
+      activity.open && item.dataset.terminal !== "true" &&
+      item.dataset.activityGone !== "true" && item.isConnected
+    ) {
+      item._activityTimer = window.setTimeout(() => loadJobActivity(item),4000);
+    }
+  }
 }
 function terminalConversion(status) {
   return ["completed","failed","cancelled"].includes(status);
@@ -1378,6 +1459,14 @@ function renderConversionJob(item,job) {
   const status = job.status;
   const details = job.progress || {};
   item.dataset.terminal = terminalConversion(status) ? "true" : "false";
+  if (item.dataset.terminal === "true") {
+    if (item._activityTimer) {
+      window.clearTimeout(item._activityTimer);
+      item._activityTimer = null;
+    }
+    const activity = item.querySelector(".job-activity");
+    if (activity && activity.open) loadJobActivity(item);
+  }
   item.querySelector(".name").textContent = job.input_name || item.querySelector(".name").textContent;
   item.querySelector(".job-identity").textContent = "Job " + (job.short_id || job.id.slice(0,8)) +
     (job.completed_at ? " · completed " + new Date(job.completed_at).toLocaleString() : "");
@@ -1507,6 +1596,7 @@ async function submitConversion(file) {
     if (!response.ok) throw new Error(job.error || "Could not create conversion job.");
     item.dataset.jobId = job.id;
     item.querySelector(".job-identity").textContent = "Job " + job.id.slice(0,8);
+    if (item.querySelector(".job-activity")?.open) loadJobActivity(item);
     const saved = savedConversionJobs().filter(entry => entry.id !== job.id);
     saved.push({id:job.id,name:file.name});
     saveConversionJobs(saved);

@@ -48,6 +48,11 @@ def test_conversion_ui_exposes_upload_language_and_job_controls():
     assert 'value="deu"' in html
     assert 'id="conversion-list"' in html
     assert 'id="clear-conversion-history"' in html
+    assert 'className = "job-activity"' in html
+    assert 'Activity log' in html
+    assert 'function loadJobActivity(item)' in html
+    assert '"/events?after_id="' in html
+    assert 'window.setTimeout(() => loadJobActivity(item),4000)' in html
     assert 'PDF-to-EPUB history' in html
     assert 'loadConversionHistory()' in html
     assert 'fetch("/api/conversions?limit=20"' in html
@@ -80,6 +85,86 @@ def test_conversion_ui_exposes_upload_language_and_job_controls():
     assert 'files.input_size_bytes' in html
     assert 'completed · PDF' in html
 
+
+
+def test_activity_log_fetches_incrementally_and_bounds_polling_errors():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is required to exercise the browser-side activity log")
+
+    app.AUTH_USER = app.AUTH_PASS = ""
+    html = app.app.test_client().get("/").get_data(as_text=True)
+    match = re.search(
+        r"async function loadJobActivity\(item\) \{.*?\n\}\nfunction terminalConversion",
+        html,
+        re.DOTALL,
+    )
+    assert match is not None
+    loader = match.group(0).split("\nfunction terminalConversion", 1)[0]
+    script = f"""
+class Element {{
+  constructor() {{ this.children = []; this.dataset = {{}}; this.textContent = ""; this.className = ""; }}
+  append(...items) {{ for (const item of items) item.parent = this; this.children.push(...items); }}
+  appendChild(item) {{ item.parent = this; this.children.push(item); }}
+  querySelectorAll(selector) {{
+    return selector === ".job-activity-empty"
+      ? this.children.filter(item => item.className.includes("job-activity-empty")) : [];
+  }}
+  remove() {{ if (this.parent) this.parent.children = this.parent.children.filter(item => item !== this); }}
+}}
+const list = new Element();
+const activity = {{open:true}};
+const item = {{
+  dataset: {{jobId:"job-1",activityAfterId:"0",terminal:"false"}},
+  isConnected:true,
+  querySelector(selector) {{ return selector === ".job-activity" ? activity : list; }}
+}};
+let responseMode = "success";
+let requestedUrl = "";
+let scheduled = 0;
+const fetch = async url => {{
+  requestedUrl = url;
+  if (responseMode === "failure") throw new Error("temporary network failure");
+  if (responseMode === "gone") return {{status:404,ok:false}};
+  return {{
+    status:200,ok:true,
+    json:async () => ({{
+      events:[{{id:7,event_type:"analyzing",message:"Analyzing",created_at:"2026-12-08T21:00:00+00:00"}}],
+      next_after_id:7
+    }})
+  }};
+}};
+const document = {{createElement:() => new Element()}};
+const window = {{
+  setTimeout() {{ scheduled += 1; return scheduled; }},
+  clearTimeout() {{}}
+}};
+{loader}
+(async () => {{
+  await loadJobActivity(item);
+  if (!requestedUrl.includes("after_id=0") || item.dataset.activityAfterId !== "7") {{
+    throw new Error("Activity cursor was not fetched and advanced");
+  }}
+  if (scheduled !== 1 || list.children.length !== 1) {{
+    throw new Error("Successful active-job polling was not scheduled correctly");
+  }}
+  responseMode = "failure";
+  await loadJobActivity(item);
+  await loadJobActivity(item);
+  const errors = list.querySelectorAll(".job-activity-empty");
+  if (errors.length !== 1 || !errors[0].className.includes("err")) {{
+    throw new Error("Repeated failures accumulated duplicate error rows");
+  }}
+  const beforeGone = scheduled;
+  responseMode = "gone";
+  await loadJobActivity(item);
+  if (item.dataset.activityGone !== "true" || scheduled !== beforeGone) {{
+    throw new Error("Deleted jobs should stop activity polling after HTTP 404");
+  }}
+}})().catch(error => {{ console.error(error); process.exit(1); }});
+"""
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_quality_report_renderer_displays_structure_warning_as_user_facing_text():

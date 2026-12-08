@@ -26,7 +26,7 @@ from .models import (
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class JobNotFoundError(LookupError):
@@ -852,7 +852,68 @@ class JobStore:
                 connection.execute(
                     "CREATE INDEX IF NOT EXISTS idx_jobs_queue ON jobs(status, created_at)"
                 )
-                connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                connection.execute("PRAGMA user_version = 1")
+                version = 1
+
+            if version == 1:
+                connection.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS job_events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+                        event_type TEXT NOT NULL,
+                        status TEXT,
+                        message TEXT NOT NULL,
+                        details_json TEXT,
+                        created_at TEXT NOT NULL
+                    )
+                    """
+                )
+                connection.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_job_events_job_id_id ON job_events(job_id, id)"
+                )
+                # Triggers make lifecycle events atomic with the corresponding job
+                # write and deliberately ignore same-status progress updates.
+                connection.execute(
+                    """
+                    CREATE TRIGGER IF NOT EXISTS trg_jobs_event_insert
+                    AFTER INSERT ON jobs
+                    BEGIN
+                        INSERT INTO job_events
+                            (job_id, event_type, status, message, created_at)
+                        VALUES
+                            (NEW.id, 'queued', NEW.status,
+                             COALESCE(NULLIF(NEW.progress_message, ''), 'Queued'),
+                             NEW.created_at);
+                    END
+                    """
+                )
+                connection.execute(
+                    """
+                    CREATE TRIGGER IF NOT EXISTS trg_jobs_event_status
+                    AFTER UPDATE OF status ON jobs
+                    WHEN OLD.status <> NEW.status
+                    BEGIN
+                        INSERT INTO job_events
+                            (job_id, event_type, status, message, created_at, details_json)
+                        VALUES
+                            (NEW.id, NEW.status, NEW.status,
+                             COALESCE(NULLIF(NEW.progress_message, ''), NEW.status),
+                             NEW.updated_at,
+                             '{"previous_status":"' || OLD.status || '"}');
+                    END
+                    """
+                )
+                connection.execute(
+                    "PRAGMA user_version = 2"
+                )
+                version = 2
+
+            if version != SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"No migration path from database schema version {version} "
+                    f"to supported version {SCHEMA_VERSION}"
+                )
 
             connection.commit()
         except Exception:
@@ -1016,6 +1077,41 @@ class JobStore:
                 "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,)
             ).fetchall()
         return [Job.from_row(row) for row in rows]
+
+    def list_job_events(
+        self, job_id: str, *, after_id: int = 0, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        """Return a bounded, stable page of lifecycle events for one job."""
+        normalized_id = str(uuid.UUID(job_id))
+        if not 0 <= after_id <= 9_223_372_036_854_775_807:
+            raise ValueError("after_id must fit a non-negative SQLite integer")
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
+        with self._connect() as connection:
+            if self._select_job(connection, normalized_id) is None:
+                raise JobNotFoundError(normalized_id)
+            rows = connection.execute(
+                """SELECT id, event_type, status, message, created_at, details_json
+                   FROM job_events
+                   WHERE job_id = ? AND id > ?
+                   ORDER BY id ASC LIMIT ?""",
+                (normalized_id, after_id, limit),
+            ).fetchall()
+        events: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                details = json.loads(row["details_json"]) if row["details_json"] else None
+            except (TypeError, json.JSONDecodeError):
+                details = None
+            events.append({
+                "id": row["id"],
+                "event_type": row["event_type"],
+                "status": row["status"],
+                "message": row["message"],
+                "created_at": row["created_at"],
+                "details": details,
+            })
+        return events
 
     def delete_job(self, job_id: str) -> bool:
         """Permanently remove one terminal job and its complete workspace."""
@@ -1334,6 +1430,18 @@ class JobStore:
                        progress_message = ? WHERE id = ?""",
                     (now, "Cancellation requested; stopping after the current page", job_id),
                 )
+                if not row["cancellation_requested"]:
+                    connection.execute(
+                        """INSERT INTO job_events
+                           (job_id, event_type, status, message, created_at)
+                           VALUES (?, 'cancellation_requested', ?, ?, ?)""",
+                        (
+                            job_id,
+                            status.value,
+                            "Cancellation requested; stopping after the current page",
+                            now,
+                        ),
+                    )
             connection.commit()
         return True
 
