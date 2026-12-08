@@ -36,7 +36,7 @@ _TOC_LABELS = {
 # These are front-matter/marketing labels, not meaningful navigation targets.
 # Keep this deliberately narrow: don't suppress arbitrary short uppercase text.
 _NON_NAVIGATION_LABELS = {"newsletter"}
-_ISBN_LINE = re.compile(r"^isbn(?:[- ]?(?:10|13))?(?:\b|\s*[:#]).*$", re.IGNORECASE)
+_ISBN_LINE = re.compile(r"^isbn(?:[- ]?(?:10|13))?(?:\s+|$|[:#]).*$", re.IGNORECASE)
 _TOC_ENTRY = re.compile(
     r"^.{3,100}?(?:\.{2,}|…+|\s+)\s*(?:\d{1,4}|[ivxlcdm]{1,8})$",
     re.IGNORECASE,
