@@ -1151,6 +1151,7 @@ def test_activity_events_record_active_cancellation_request(store, tmp_path):
     store.claim_next_job("activity-worker")
 
     assert store.request_cancel(job.id) is True
+    assert store.request_cancel(job.id) is True
     events = store.list_job_events(job.id)
     assert [event["event_type"] for event in events] == [
         "queued", "analyzing", "cancellation_requested"
