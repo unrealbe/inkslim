@@ -1089,8 +1089,9 @@ def test_old_sqlite_jobs_schema_is_migrated_without_losing_existing_jobs(tmp_pat
         version = connection.execute("PRAGMA user_version").fetchone()[0]
     assert version == 2
 
-    events = store.list_job_events(job_id)
-    assert [event["event_type"] for event in events] == ["queued"]
+    # Existing jobs predate the event table; the migration preserves them but
+    # does not fabricate a lifecycle history that was never recorded.
+    assert store.list_job_events(job_id) == []
 
     assert store.claim_next_job("migration-test-worker") is not None
     assert store.mark_ready_for_ocr(job_id) is True
