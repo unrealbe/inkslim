@@ -907,7 +907,7 @@ class JobStore:
                 connection.execute(
                     "PRAGMA user_version = 2"
                 )
-                version = SCHEMA_VERSION
+                version = 2
 
             if version != SCHEMA_VERSION:
                 raise RuntimeError(
