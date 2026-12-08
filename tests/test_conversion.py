@@ -1171,6 +1171,8 @@ def test_activity_event_pagination_and_validation(store, tmp_path):
     assert second[0]["event_type"] == "ready_for_ocr"
     with pytest.raises(ValueError, match="after_id"):
         store.list_job_events(job.id, after_id=-1)
+    with pytest.raises(ValueError, match="after_id"):
+        store.list_job_events(job.id, after_id=9_223_372_036_854_775_808)
     with pytest.raises(ValueError, match="limit"):
         store.list_job_events(job.id, limit=101)
 
