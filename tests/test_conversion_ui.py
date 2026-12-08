@@ -48,6 +48,11 @@ def test_conversion_ui_exposes_upload_language_and_job_controls():
     assert 'value="deu"' in html
     assert 'id="conversion-list"' in html
     assert 'id="clear-conversion-history"' in html
+    assert 'className = "job-activity"' in html
+    assert 'Activity log' in html
+    assert 'function loadJobActivity(item)' in html
+    assert '"/events?after_id="' in html
+    assert 'window.setTimeout(() => loadJobActivity(item),4000)' in html
     assert 'PDF-to-EPUB history' in html
     assert 'loadConversionHistory()' in html
     assert 'fetch("/api/conversions?limit=20"' in html
