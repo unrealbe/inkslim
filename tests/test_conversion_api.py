@@ -86,6 +86,44 @@ def test_status_and_unknown_job_ids(api_client, tmp_path):
     assert api_client.get("/api/conversions/00000000-0000-0000-0000-000000000000").status_code == 404
 
 
+
+def test_conversion_activity_events_endpoint_is_paginated_and_not_cached(api_client, tmp_path):
+    created = submit(api_client, pdf_bytes(tmp_path)).get_json()
+    store = webapp.app.extensions["conversion_store"]
+    store.claim_next_job("api-activity-worker")
+    store.mark_ready_for_ocr(created["id"])
+
+    url = f"/api/conversions/{created['id']}/events"
+    first = api_client.get(url + "?limit=2")
+    assert first.status_code == 200
+    assert first.headers["Cache-Control"] == "no-store, max-age=0"
+    assert first.headers["Pragma"] == "no-cache"
+    payload = first.get_json()
+    assert [event["event_type"] for event in payload["events"]] == [
+        "queued", "analyzing"
+    ]
+    assert payload["next_after_id"] == payload["events"][-1]["id"]
+
+    second = api_client.get(url + f"?after_id={payload['next_after_id']}&limit=2")
+    assert [event["event_type"] for event in second.get_json()["events"]] == [
+        "ready_for_ocr"
+    ]
+
+
+@pytest.mark.parametrize("query", ["?after_id=-1", "?limit=0", "?limit=101", "?limit=nope"])
+def test_conversion_activity_events_endpoint_validates_pagination(api_client, tmp_path, query):
+    created = submit(api_client, pdf_bytes(tmp_path)).get_json()
+    response = api_client.get(f"/api/conversions/{created['id']}/events{query}")
+    assert response.status_code == 400
+
+
+def test_conversion_activity_events_endpoint_rejects_unknown_job(api_client):
+    response = api_client.get(
+        "/api/conversions/00000000-0000-0000-0000-000000000000/events"
+    )
+    assert response.status_code == 404
+
+
 def test_cancel_queued_job_and_reject_repeat_after_terminal(api_client, tmp_path):
     created = submit(api_client, pdf_bytes(tmp_path)).get_json()
     url = created["links"]["self"]
