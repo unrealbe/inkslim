@@ -908,6 +908,12 @@ class JobStore:
                     "PRAGMA user_version = 2"
                 )
 
+            if version != SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"No migration path from database schema version {version} "
+                    f"to supported version {SCHEMA_VERSION}"
+                )
+
             connection.commit()
         except Exception:
             connection.rollback()
