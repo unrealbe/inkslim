@@ -1446,9 +1446,13 @@ function renderConversionJob(item,job) {
   const status = job.status;
   const details = job.progress || {};
   item.dataset.terminal = terminalConversion(status) ? "true" : "false";
-  if (item.dataset.terminal === "true" && item._activityTimer) {
-    window.clearTimeout(item._activityTimer);
-    item._activityTimer = null;
+  if (item.dataset.terminal === "true") {
+    if (item._activityTimer) {
+      window.clearTimeout(item._activityTimer);
+      item._activityTimer = null;
+    }
+    const activity = item.querySelector(".job-activity");
+    if (activity && activity.open) loadJobActivity(item);
   }
   item.querySelector(".name").textContent = job.input_name || item.querySelector(".name").textContent;
   item.querySelector(".job-identity").textContent = "Job " + (job.short_id || job.id.slice(0,8)) +
