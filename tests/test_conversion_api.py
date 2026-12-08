@@ -115,6 +115,7 @@ def test_conversion_activity_events_endpoint_validates_pagination(api_client, tm
     created = submit(api_client, pdf_bytes(tmp_path)).get_json()
     response = api_client.get(f"/api/conversions/{created['id']}/events{query}")
     assert response.status_code == 400
+    assert response.headers["Cache-Control"] == "no-store, max-age=0"
 
 
 def test_conversion_activity_events_endpoint_rejects_unknown_job(api_client):
@@ -122,6 +123,7 @@ def test_conversion_activity_events_endpoint_rejects_unknown_job(api_client):
         "/api/conversions/00000000-0000-0000-0000-000000000000/events"
     )
     assert response.status_code == 404
+    assert response.headers["Cache-Control"] == "no-store, max-age=0"
 
 
 def test_cancel_queued_job_and_reject_repeat_after_terminal(api_client, tmp_path):
