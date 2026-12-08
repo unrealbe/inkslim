@@ -233,7 +233,7 @@ def get_conversion_events(job_id: str):
     try:
         after_id = int(request.args.get("after_id", "0"))
         limit = int(request.args.get("limit", "50"))
-        if after_id < 0:
+        if not 0 <= after_id <= 9_223_372_036_854_775_807:
             raise ValueError
         if not 1 <= limit <= 100:
             raise ValueError
