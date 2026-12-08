@@ -41,11 +41,12 @@ def test_front_matter_metadata_labels_do_not_become_navigation_headings(text):
     assert annotations[1] == []
 
 
-def test_legitimate_all_caps_display_heading_is_still_detected():
+@pytest.mark.parametrize("text", ["THE LAST VOYAGE", "ISBN-RELATED TOPICS"])
+def test_legitimate_all_caps_display_heading_is_still_detected(text):
     analysis, annotations = detect_document_structure(
-        {1: [paragraph(0, "THE LAST VOYAGE")]}, total_pages=20
+        {1: [paragraph(0, text)]}, total_pages=20
     )
 
     assert analysis["heading_count"] == 1
-    assert annotations[1][0]["text"] == "THE LAST VOYAGE"
+    assert annotations[1][0]["text"] == text
     assert annotations[1][0]["kind"] == "display_heading"
