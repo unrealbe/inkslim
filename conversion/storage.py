@@ -610,6 +610,22 @@ class JobWorkspace:
         for path in self.output_dir.glob("*.epub"):
             path.unlink(missing_ok=True)
 
+    def invalidate_structure_derived_outputs(self) -> None:
+        """Remove outputs derived from structure before rebuilding its annotations."""
+        for path in (
+            self.ai_structure_analysis_path,
+            self.structure_analysis_path,
+            self.document_model_path,
+            self.document_language_analysis_path,
+            self.output_dir / "quality-report.json",
+        ):
+            path.unlink(missing_ok=True)
+
+        for path in self.structure_dir.glob("*.json"):
+            path.unlink(missing_ok=True)
+        for path in self.output_dir.glob("*.epub"):
+            path.unlink(missing_ok=True)
+
     @property
     def document_model_path(self) -> Path:
         return self.output_dir / "document-model.json"
