@@ -1,3 +1,5 @@
+import pytest
+
 from conversion.document import (
     DOCUMENT_MODEL_VERSION,
     DocumentChapter,
@@ -164,9 +166,9 @@ def test_build_document_model_promotes_display_headings():
     cleaned_pages = {
         1: [
             _para(1, "PROLOGUE"),
-            _para(2, "The world began in darkness."),
+            _para(2, " ".join(["The world began in darkness."] * 25)),
             _para(3, "PART ONE"),
-            _para(4, "The sun rose above the mountains."),
+            _para(4, " ".join(["The sun rose above the mountains."] * 25)),
         ],
     }
     structure_analysis = {
@@ -208,6 +210,78 @@ def test_build_document_model_promotes_display_headings():
     assert doc.chapters[0].paragraphs[0].text == "The world began in darkness."
     assert doc.chapters[1].title == "PART ONE"
     assert doc.chapters[1].paragraphs[0].text == "The sun rose above the mountains."
+
+
+@pytest.mark.parametrize(
+    ("following_words", "expected_chapters"),
+    [(99, 1), (100, 2), (120, 2)],
+)
+def test_heading_promotion_requires_minimum_following_word_count(
+    following_words, expected_chapters
+):
+    body = " ".join(["word"] * following_words)
+    cleaned_pages = {
+        1: [_para(1, "SHORT SECTION"), _para(2, body)],
+    }
+    structure_analysis = {"heading_count": 1, "chapters": []}
+    page_annotations = {
+        1: [{
+            "paragraph_index": 1,
+            "text": "SHORT SECTION",
+            "kind": "section_heading",
+            "chapter_start": False,
+        }],
+    }
+
+    doc = build_document_model(
+        cleaned_pages, structure_analysis, page_annotations,
+        total_pages=1, title="Example",
+    )
+
+    assert len(doc.chapters) == expected_chapters
+    assert sum(len(ch.paragraphs) for ch in doc.chapters) == (
+        2 if following_words < 100 else 1
+    )
+    if following_words < 100:
+        assert doc.chapters[0].title == "Example"
+        assert [p.text for p in doc.chapters[0].paragraphs] == [
+            "SHORT SECTION", body,
+        ]
+    else:
+        assert doc.chapters[0].title == "SHORT SECTION"
+        assert [p.text for p in doc.chapters[0].paragraphs] == [body]
+
+
+def test_heading_promotion_uses_paragraph_identity_not_matching_text():
+    heading = "REPEATED HEADING TEXT"
+    body = " ".join(["word"] * 100)
+    cleaned_pages = {
+        1: [
+            _para(1, heading),
+            _para(2, heading),
+            _para(3, body),
+        ],
+    }
+    structure_analysis = {"heading_count": 1, "chapters": []}
+    page_annotations = {
+        1: [{
+            "paragraph_index": 1,
+            "text": heading,
+            "kind": "display_heading",
+            "chapter_start": False,
+        }],
+    }
+
+    doc = build_document_model(
+        cleaned_pages, structure_analysis, page_annotations,
+        total_pages=1, title="Example",
+    )
+
+    assert len(doc.chapters) == 2
+    assert doc.chapters[0].title == "Example"
+    assert [p.text for p in doc.chapters[0].paragraphs] == [heading]
+    assert doc.chapters[1].title == heading
+    assert [p.text for p in doc.chapters[1].paragraphs] == [body]
 
 
 def test_build_document_model_empty_document():

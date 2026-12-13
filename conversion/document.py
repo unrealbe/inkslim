@@ -318,41 +318,71 @@ def build_document_model(
     return DocumentModel(metadata=metadata, chapters=document_chapters)
 
 
+# A heading needs enough following body text to justify a separate EPUB
+# navigation entry. Short sections remain inline and retain their heading.
+MIN_WORDS_FOR_PROMOTED_CHAPTER = 100
+
+
 def _promote_headings_to_chapters(
     single_chapter: DocumentChapter,
     page_annotations: dict[int, list[dict[str, Any]]],
     fallback_title: str,
 ) -> list[DocumentChapter]:
-    """Split a single chapter at display/section headings for better navigation.
+    """Promote substantial display/section headings to EPUB chapter boundaries.
 
-    This is only called when the structure detector found headings but none of
-    them were explicit chapter labels (e.g. a book that uses "PART ONE" style
-    uppercase headings instead of "Chapter 1").  Each heading becomes a chapter
-    boundary; paragraphs before the first heading stay in a preamble chapter.
+    This fallback is used only when there are no explicit chapter labels.
+    A heading is promoted only when at least MIN_WORDS_FOR_PROMOTED_CHAPTER
+    words follow it before the next heading. Short sections remain in the
+    current chapter as inline headings. Paragraph identity comes from source
+    page/index coordinates, never from matching heading text.
     """
-    # Collect all heading texts that appear in annotations.
-    heading_texts: set[str] = set()
-    for annotations in page_annotations.values():
+    heading_keys: set[tuple[int, int]] = set()
+    for page_number, annotations in page_annotations.items():
         for annotation in annotations:
-            if annotation.get("kind") in ("display_heading", "section_heading"):
-                clean = " ".join(annotation.get("text", "").split()).strip()
-                if clean:
-                    heading_texts.add(clean)
+            if annotation.get("kind") not in ("display_heading", "section_heading"):
+                continue
+            paragraph_index = annotation.get("paragraph_index")
+            if type(page_number) is int and type(paragraph_index) is int:
+                heading_keys.add((page_number, paragraph_index))
 
-    if not heading_texts:
+    if not heading_keys:
         return [single_chapter]
+
+    paragraphs = single_chapter.paragraphs
+    heading_positions = {
+        index
+        for index, paragraph in enumerate(paragraphs)
+        if paragraph.kind in ("h2", "h3")
+        and paragraph.source_page is not None
+        and paragraph.paragraph_index is not None
+        and (paragraph.source_page, paragraph.paragraph_index) in heading_keys
+    }
+    if not heading_positions:
+        return [single_chapter]
+
+    promoted_positions: set[int] = set()
+    for position in sorted(heading_positions):
+        next_heading = next(
+            (candidate for candidate in sorted(heading_positions) if candidate > position),
+            len(paragraphs),
+        )
+        following_word_count = sum(
+            len(paragraph.text.split())
+            for paragraph in paragraphs[position + 1:next_heading]
+        )
+        if following_word_count >= MIN_WORDS_FOR_PROMOTED_CHAPTER:
+            promoted_positions.add(position)
 
     chapters: list[DocumentChapter] = []
     current = DocumentChapter(title=fallback_title)
 
-    for paragraph in single_chapter.paragraphs:
-        if paragraph.kind in ("h2", "h3") and paragraph.text in heading_texts:
-            # Start a new chapter at this heading.
+    for position, paragraph in enumerate(paragraphs):
+        if position in promoted_positions:
             if current.paragraphs:
                 chapters.append(current)
             current = DocumentChapter(title=paragraph.text)
-        else:
-            current.paragraphs.append(paragraph)
+            continue
+        current.paragraphs.append(paragraph)
 
     if current.paragraphs or not chapters:
         chapters.append(current)
