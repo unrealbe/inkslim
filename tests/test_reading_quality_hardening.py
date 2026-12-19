@@ -126,3 +126,31 @@ def test_epub_navigation_order_must_match_spine_order(tmp_path: Path):
             output.writestr(info, data)
     errors = validate_epub(broken)
     assert errors and "order does not match the EPUB spine order" in errors[0]
+
+
+def test_epub_validation_selects_toc_not_landmarks_nav(tmp_path: Path):
+    source = build_epub(
+        tmp_path / "source-with-landmarks.epub",
+        EpubMetadata(title="Navigation types", language="en"),
+        [
+            Chapter("Chapter 1", [Block("p", "First chapter body.")]),
+            Chapter("Chapter 2", [Block("p", "Second chapter body.")]),
+        ],
+        modified=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    updated = tmp_path / "with-landmarks.epub"
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(updated, "w") as output:
+        for info in original.infolist():
+            data = original.read(info.filename)
+            if info.filename == "OEBPS/nav.xhtml":
+                text = data.decode("utf-8")
+                toc = '<nav epub:type="toc"'
+                landmarks = (
+                    '<nav epub:type="landmarks"><h2>Landmarks</h2><ol>'
+                    '<li><a href="chapter_0001.xhtml">Start</a></li>'
+                    '</ol></nav>\\n  '
+                )
+                text = text.replace(toc, landmarks + toc, 1)
+                data = text.encode("utf-8")
+            output.writestr(info, data)
+    assert validate_epub(updated) == ()

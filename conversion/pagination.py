@@ -4,7 +4,7 @@ from collections import defaultdict
 from copy import deepcopy
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _PAGE_NUMBER = re.compile(r'^(?:[-–—]\s*)?(?:\d{1,4}|[ivxlcdm]{1,12})(?:\s*[-–—])?$', re.IGNORECASE)
 
 def _bbox(paragraph):

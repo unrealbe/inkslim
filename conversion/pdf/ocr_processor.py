@@ -21,7 +21,10 @@ from ..lines import ReconstructedLine, reconstruct_lines
 from ..paragraphs import reconstruct_paragraphs
 from ..dehyphenation import dehyphenate_paragraphs
 from ..hyphenation import detect_visible_hyphenation_candidates
-from ..pagination import detect_repeated_marginalia
+from ..pagination import (
+    SCHEMA_VERSION as MARGINALIA_SCHEMA_VERSION,
+    detect_repeated_marginalia,
+)
 from ..stitching import stitch_page_paragraphs
 from ..structure import (
     SCHEMA_VERSION as STRUCTURE_SCHEMA_VERSION,
@@ -247,7 +250,13 @@ class PdfOcrJobProcessor:
                 # Page furniture is a document-level signal; analyze only after
                 # all per-page dehyphenated paragraph checkpoints are durable.
                 marginalia = workspace.load_marginalia_analysis()
-                if marginalia is None or marginalia.get("total_pages") != total_pages:
+                rebuild_marginalia = (
+                    marginalia is None
+                    or marginalia.get("total_pages") != total_pages
+                    or marginalia.get("schema_version") != MARGINALIA_SCHEMA_VERSION
+                )
+                if rebuild_marginalia:
+                    workspace.invalidate_page_furniture_derived_outputs()
                     pages = {}
                     for page_number in range(1, total_pages + 1):
                         checkpoint = workspace.load_page_dehyphenated(page_number)

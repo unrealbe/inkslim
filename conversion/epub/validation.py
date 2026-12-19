@@ -160,7 +160,16 @@ def validate_epub(path: Path | str) -> tuple[str, ...]:
             nav = parsed.get(nav_path)
             if nav is None or nav.tag != _tag(_XHTML_NS, "html"):
                 raise ValueError("Navigation resource is not valid XHTML")
-            toc = nav.find(f".//{_tag(_XHTML_NS, 'nav')}")
+            toc = next(
+                (
+                    candidate
+                    for candidate in nav.iter(_tag(_XHTML_NS, "nav"))
+                    if "toc" in candidate.get(
+                        "{http://www.idpf.org/2007/ops}type", ""
+                    ).split()
+                ),
+                None,
+            )
             toc_links = toc.findall(f".//{_tag(_XHTML_NS, 'a')}") if toc is not None else []
             if not toc_links:
                 raise ValueError("Navigation document has no table-of-contents links")

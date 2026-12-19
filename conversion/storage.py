@@ -451,6 +451,13 @@ class JobWorkspace:
             self._quarantine_checkpoint(path, page_number, "cleaned-paragraphs", "corrupt", exc)
             return None
 
+    def invalidate_page_furniture_derived_outputs(self) -> None:
+        """Remove outputs derived from page-furniture decisions before rebuilding them."""
+        for path in self.cleaned_dir.glob("*.json"):
+            path.unlink(missing_ok=True)
+        self.stitched_paragraphs_path.unlink(missing_ok=True)
+        self.invalidate_structure_derived_outputs()
+
     @property
     def stitched_paragraphs_path(self) -> Path:
         return self.output_dir / "stitched-paragraphs.json"
