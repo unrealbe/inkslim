@@ -1,9 +1,12 @@
+import pytest
+
 from conversion.document import (
     DOCUMENT_MODEL_VERSION,
     DocumentChapter,
     DocumentModel,
     DocumentParagraph,
     build_document_model,
+    _promote_headings_to_chapters,
 )
 from conversion.epub.builder import Block, Chapter, EpubMetadata
 
@@ -161,12 +164,14 @@ def test_build_document_model_fallback_single_chapter():
 
 def test_build_document_model_promotes_display_headings():
     """When no explicit chapter labels exist, display headings are promoted to chapters."""
+    prologue_body = " ".join(["The world began in darkness."] * 25)
+    part_one_body = " ".join(["The sun rose above the mountains."] * 25)
     cleaned_pages = {
         1: [
             _para(1, "PROLOGUE"),
-            _para(2, "The world began in darkness."),
+            _para(2, prologue_body),
             _para(3, "PART ONE"),
-            _para(4, "The sun rose above the mountains."),
+            _para(4, part_one_body),
         ],
     }
     structure_analysis = {
@@ -205,10 +210,88 @@ def test_build_document_model_promotes_display_headings():
     # Should be promoted into chapters
     assert len(doc.chapters) == 2
     assert doc.chapters[0].title == "PROLOGUE"
-    assert doc.chapters[0].paragraphs[0].text == "The world began in darkness."
+    assert doc.chapters[0].paragraphs[0].text == prologue_body
     assert doc.chapters[1].title == "PART ONE"
-    assert doc.chapters[1].paragraphs[0].text == "The sun rose above the mountains."
+    assert doc.chapters[1].paragraphs[0].text == part_one_body
 
+
+@pytest.mark.parametrize(
+    ("following_words", "is_promoted"),
+    [(99, False), (100, True), (120, True)],
+)
+def test_heading_promotion_requires_minimum_following_word_count(
+    following_words, is_promoted
+):
+    body = " ".join(["word"] * following_words)
+    cleaned_pages = {
+        1: [_para(1, "SHORT SECTION"), _para(2, body)],
+    }
+    structure_analysis = {"heading_count": 1, "chapters": []}
+    page_annotations = {
+        1: [{
+            "paragraph_index": 1,
+            "text": "SHORT SECTION",
+            "kind": "section_heading",
+            "chapter_start": False,
+        }],
+    }
+
+    doc = build_document_model(
+        cleaned_pages, structure_analysis, page_annotations,
+        total_pages=1, title="Example",
+    )
+
+    # A leading heading promoted to a chapter replaces the fallback title;
+    # it does not create an empty document-title chapter.
+    assert len(doc.chapters) == 1
+    if is_promoted:
+        assert doc.chapters[0].title == "SHORT SECTION"
+        assert [p.text for p in doc.chapters[0].paragraphs] == [body]
+    else:
+        assert doc.chapters[0].title == "Example"
+        assert [p.text for p in doc.chapters[0].paragraphs] == [
+            "SHORT SECTION", body,
+        ]
+
+
+def test_heading_promotion_uses_paragraph_identity_not_matching_text():
+    heading = "REPEATED HEADING TEXT"
+    body = " ".join(["word"] * 100)
+    # Both paragraphs are heading-kind and have identical text. Only the
+    # second source coordinate is annotated, so only that occurrence may be
+    # promoted. A text-based matcher would incorrectly promote both.
+    single_chapter = DocumentChapter(
+        title="Example",
+        paragraphs=[
+            DocumentParagraph(
+                text=heading, kind="h2", source_page=1, paragraph_index=1,
+            ),
+            DocumentParagraph(
+                text=heading, kind="h2", source_page=1, paragraph_index=2,
+            ),
+            DocumentParagraph(
+                text=body, kind="p", source_page=1, paragraph_index=3,
+            ),
+        ],
+    )
+    page_annotations = {
+        1: [{
+            "paragraph_index": 2,
+            "text": heading,
+            "kind": "display_heading",
+            "chapter_start": False,
+        }],
+    }
+
+    chapters = _promote_headings_to_chapters(
+        single_chapter, page_annotations, fallback_title="Example",
+    )
+
+    assert len(chapters) == 2
+    assert chapters[0].title == "Example"
+    assert [p.text for p in chapters[0].paragraphs] == [heading]
+    assert chapters[1].title == heading
+    assert [p.text for p in chapters[1].paragraphs] == [body]
 
 def test_build_document_model_empty_document():
     doc = build_document_model(
