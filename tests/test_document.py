@@ -6,6 +6,7 @@ from conversion.document import (
     DocumentModel,
     DocumentParagraph,
     build_document_model,
+    _promote_headings_to_chapters,
 )
 from conversion.epub.builder import Block, Chapter, EpubMetadata
 
@@ -256,18 +257,25 @@ def test_heading_promotion_requires_minimum_following_word_count(
 def test_heading_promotion_uses_paragraph_identity_not_matching_text():
     heading = "REPEATED HEADING TEXT"
     body = " ".join(["word"] * 100)
-    cleaned_pages = {
-        1: [
-            _para(1, heading),
-            _para(2, heading),
-            _para(3, body),
+    # Both paragraphs are heading-kind and have identical text. Only the
+    # second source coordinate is annotated, so only that occurrence may be
+    # promoted. A text-based matcher would incorrectly promote both.
+    single_chapter = DocumentChapter(
+        title="Example",
+        paragraphs=[
+            DocumentParagraph(
+                text=heading, kind="h2", source_page=1, paragraph_index=1,
+            ),
+            DocumentParagraph(
+                text=heading, kind="h2", source_page=1, paragraph_index=2,
+            ),
+            DocumentParagraph(
+                text=body, kind="p", source_page=1, paragraph_index=3,
+            ),
         ],
-    }
-    structure_analysis = {"heading_count": 1, "chapters": []}
+    )
     page_annotations = {
         1: [{
-            # The second occurrence is the annotated heading; the first is
-            # ordinary body text with identical wording.
             "paragraph_index": 2,
             "text": heading,
             "kind": "display_heading",
@@ -275,17 +283,15 @@ def test_heading_promotion_uses_paragraph_identity_not_matching_text():
         }],
     }
 
-    doc = build_document_model(
-        cleaned_pages, structure_analysis, page_annotations,
-        total_pages=1, title="Example",
+    chapters = _promote_headings_to_chapters(
+        single_chapter, page_annotations, fallback_title="Example",
     )
 
-    assert len(doc.chapters) == 2
-    assert doc.chapters[0].title == "Example"
-    assert [p.text for p in doc.chapters[0].paragraphs] == [heading]
-    assert doc.chapters[1].title == heading
-    assert [p.text for p in doc.chapters[1].paragraphs] == [body]
-
+    assert len(chapters) == 2
+    assert chapters[0].title == "Example"
+    assert [p.text for p in chapters[0].paragraphs] == [heading]
+    assert chapters[1].title == heading
+    assert [p.text for p in chapters[1].paragraphs] == [body]
 
 def test_build_document_model_empty_document():
     doc = build_document_model(
