@@ -176,6 +176,10 @@ def validate_epub(path: Path | str) -> tuple[str, ...]:
                     "Navigation table of contents does not link to every spine document: "
                     + ", ".join(missing_toc_targets[:10])
                 )
+            if toc_spine_targets != spine_paths:
+                raise ValueError(
+                    "Navigation table of contents order does not match the EPUB spine order"
+                )
 
             has_readable_text = False
             for chapter_path in spine_paths:

@@ -74,6 +74,7 @@ def test_reading_order_diagnostics_detect_paragraph_regression_within_page():
         ])],
     )
     result = _document_structure_diagnostics(_DocumentWorkspace(model), 1)
+    assert result["reading_order"]["status"] == "review"
     assert result["reading_order"]["out_of_order_paragraph_transitions"] == 1
     assert result["warnings"][0]["code"] == "SOURCE_PARAGRAPH_ORDER_REGRESSION"
 
@@ -101,3 +102,27 @@ def test_epub_navigation_must_link_to_every_spine_document(tmp_path: Path):
             output.writestr(info, data)
     errors = validate_epub(broken)
     assert errors and "does not link to every spine document" in errors[0]
+
+def test_epub_navigation_order_must_match_spine_order(tmp_path: Path):
+    source = build_epub(
+        tmp_path / "source-order.epub",
+        EpubMetadata(title="Navigation order", language="en"),
+        [
+            Chapter("Chapter 1", [Block("p", "First chapter body.")]),
+            Chapter("Chapter 2", [Block("p", "Second chapter body.")]),
+        ],
+        modified=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    broken = tmp_path / "reversed-toc.epub"
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(broken, "w") as output:
+        for info in original.infolist():
+            data = original.read(info.filename)
+            if info.filename == "OEBPS/nav.xhtml":
+                text = data.decode("utf-8")
+                first = '<li><a href="chapter_0001.xhtml">Chapter 1</a></li>'
+                second = '<li><a href="chapter_0002.xhtml">Chapter 2</a></li>'
+                text = text.replace(first + "\\n      " + second, second + "\\n      " + first)
+                data = text.encode("utf-8")
+            output.writestr(info, data)
+    errors = validate_epub(broken)
+    assert errors and "order does not match the EPUB spine order" in errors[0]

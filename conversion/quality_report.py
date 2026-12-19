@@ -164,7 +164,7 @@ def _document_structure_diagnostics(workspace: JobWorkspace, total_pages: int) -
     return {
         "status": "available",
         "reading_order": {
-            "status": "review" if transitions else "ok",
+            "status": "review" if transitions or paragraph_transitions else "ok",
             "out_of_order_transitions": len(transitions),
             "page_transitions": transitions[:100],
             "out_of_order_paragraph_transitions": len(paragraph_transitions),
