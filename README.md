@@ -349,9 +349,9 @@ Each completed conversion writes `quality-report.json` beside the generated EPUB
 - Image-preservation metrics: pages scanned and containing images, detected and extracted image counts, extraction failures/skips, missing assets, extracted image bytes, and per-page extraction warnings.
 - Embedded image count and bytes, alongside extraction counts and warnings. The report distinguishes extracted assets from images actually packaged in the EPUB.
 - Reconstructed chapter, paragraph, heading and word counts.
-- EPUB content-structure diagnostics: source-page and source-paragraph reading-order regressions, possible duplicate headings and likely printed page-number artefacts.
-- Text-quality diagnostics: visible line-end hyphenation candidate counts and affected pages. Ambiguous visible hyphens remain unchanged, and the report does not include recognized book text.
-- EPUB navigation validation: every spine document must be linked from the table of contents in spine order. These are review warnings, not automatic conversion failures; the report never includes recognized book text.
+- EPUB content-structure diagnostics: source-page and source-paragraph reading-order regressions, possible duplicate headings and likely printed page-number artefacts. These are review warnings, not automatic conversion failures.
+- Text-quality diagnostics: visible line-end hyphenation candidate counts and affected pages. Ambiguous visible hyphens remain unchanged; the report does not expose recognized book text.
+- EPUB navigation validation: every spine document must be linked from the table of contents in spine order. Invalid navigation causes EPUB validation to fail.
 - Text reconstruction fidelity diagnostics: per-page and aggregate token retention and token-sequence similarity between recognized page text and reconstructed paragraphs. These are diagnostic metrics only and never change or reject the EPUB.
 - Counts of pages with reconstructed text, non-empty source pages without reconstructed text, and pages classified as empty.
 - Text-page coverage across non-empty source pages.
