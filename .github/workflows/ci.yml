@@ -8,11 +8,16 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.15"]
+    name: Test (Python ${{ matrix.python-version }})
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
       - uses: actions/setup-java@v6
         with:
           distribution: "temurin"
@@ -23,7 +28,11 @@ jobs:
           imagemagick zip unzip shellcheck
           tesseract-ocr tesseract-ocr-eng tesseract-ocr-nld tesseract-ocr-osd fonts-dejavu-core
       - name: Install Python dependencies
-        run: pip install -r requirements-dev.txt
+        run: python -m pip install -r requirements-dev.txt
+      - name: Verify runtime dependency imports
+        run: |
+          python --version
+          python -c "import flask, gunicorn, langdetect, numpy, pikepdf, pypdfium2, PIL, reportlab; print('Runtime and test dependencies import successfully')"
       - name: Download EPUBCheck 5.4.0
         run: |
           curl -fsSL -o epubcheck.zip https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip
