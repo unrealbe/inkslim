@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ARG INKSLIM_VERSION=0.1.0-dev
 ARG INKSLIM_COMMIT=unknown
@@ -18,15 +18,16 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && tesseract --version \
  && langs="$(tesseract --list-langs 2>&1)" \
- && printf '%s\n' "$langs" | grep -Fxq eng \
- && printf '%s\n' "$langs" | grep -Fxq nld \
- && printf '%s\n' "$langs" | grep -Fxq fra \
- && printf '%s\n' "$langs" | grep -Fxq deu \
- && printf '%s\n' "$langs" | grep -Fxq osd
+ && printf '%s\\n' "$langs" | grep -Fxq eng \
+ && printf '%s\\n' "$langs" | grep -Fxq nld \
+ && printf '%s\\n' "$langs" | grep -Fxq fra \
+ && printf '%s\\n' "$langs" | grep -Fxq deu \
+ && printf '%s\\n' "$langs" | grep -Fxq osd
 
 WORKDIR /app
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+ && python -c "import flask, gunicorn, langdetect, pikepdf, pypdfium2, PIL, reportlab; print('Runtime dependencies import successfully')"
 
 COPY app.py epub-shrink.sh ./
 COPY static ./static
