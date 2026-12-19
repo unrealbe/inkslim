@@ -22,7 +22,7 @@ from .pdf.content_classification import classify_page_content
 from .storage import JobWorkspace
 from .text_fidelity import compare_text_fidelity, summarize_text_fidelity
 
-REPORT_SCHEMA_VERSION = 9
+REPORT_SCHEMA_VERSION = 10
 _WORD_RE = re.compile(r"[^\W_]+(?:['’\-][^\W_]+)*", re.UNICODE)
 _EMPTY_DOCUMENT_PLACEHOLDER = "[Empty document]"
 
@@ -55,7 +55,7 @@ def _document_structure_diagnostics(workspace: JobWorkspace, total_pages: int) -
     if model is None:
         return {
             "status": "unavailable",
-            "reading_order": {"status": "not_evaluated", "out_of_order_transitions": 0, "page_transitions": []},
+            "reading_order": {"status": "not_evaluated", "out_of_order_transitions": 0, "page_transitions": [], "out_of_order_paragraph_transitions": 0, "paragraph_transitions": []},
             "duplicate_headings": {"count": 0, "occurrences": []},
             "possible_page_number_artifacts": {"count": 0, "page_numbers": []},
             "warnings": [],
@@ -64,6 +64,7 @@ def _document_structure_diagnostics(workspace: JobWorkspace, total_pages: int) -
     heading_occurrences: dict[str, list[int | None]] = {}
     page_number_candidates: set[int] = set()
     source_pages: list[int] = []
+    source_positions: list[tuple[int, int]] = []
 
     def normalize_heading(value: str) -> str:
         normalized = unicodedata.normalize("NFKC", value).casefold()
@@ -84,6 +85,8 @@ def _document_structure_diagnostics(workspace: JobWorkspace, total_pages: int) -
             page = paragraph.source_page
             if page is not None:
                 source_pages.append(page)
+                if paragraph.paragraph_index is not None:
+                    source_positions.append((page, paragraph.paragraph_index))
             text = " ".join(paragraph.text.split()).strip()
             if not text:
                 continue
@@ -110,6 +113,12 @@ def _document_structure_diagnostics(workspace: JobWorkspace, total_pages: int) -
         for previous, current in zip(source_pages, source_pages[1:])
         if current < previous
     ]
+    paragraph_transitions = [
+        {"from_page": previous[0], "from_paragraph": previous[1],
+         "to_page": current[0], "to_paragraph": current[1]}
+        for previous, current in zip(source_positions, source_positions[1:])
+        if current <= previous
+    ]
     duplicate_headings = [
         {
             "occurrence_count": len(pages),
@@ -129,6 +138,13 @@ def _document_structure_diagnostics(workspace: JobWorkspace, total_pages: int) -
             "message": "Reconstructed paragraphs do not follow monotonically increasing source-page order.",
             "affected_transition_count": len(transitions),
             "transitions": transitions[:100],
+        })
+    if paragraph_transitions:
+        warnings.append({
+            "code": "SOURCE_PARAGRAPH_ORDER_REGRESSION",
+            "message": "Reconstructed paragraphs do not follow increasing source-page and paragraph order.",
+            "affected_transition_count": len(paragraph_transitions),
+            "transitions": paragraph_transitions[:100],
         })
     if duplicate_heading_count:
         warnings.append({
@@ -151,6 +167,8 @@ def _document_structure_diagnostics(workspace: JobWorkspace, total_pages: int) -
             "status": "review" if transitions else "ok",
             "out_of_order_transitions": len(transitions),
             "page_transitions": transitions[:100],
+            "out_of_order_paragraph_transitions": len(paragraph_transitions),
+            "paragraph_transitions": paragraph_transitions[:100],
         },
         "duplicate_headings": {
             "count": duplicate_heading_count,
@@ -161,6 +179,29 @@ def _document_structure_diagnostics(workspace: JobWorkspace, total_pages: int) -
             "page_numbers": sorted(page_number_candidates)[:100],
         },
         "warnings": warnings,
+    }
+
+
+def _hyphenation_diagnostics(workspace: JobWorkspace, total_pages: int) -> dict[str, Any]:
+    """Summarize visible line-end hyphenation candidates without exposing book text."""
+    candidate_count = 0
+    pages_with_candidates: set[int] = set()
+    missing_pages: list[int] = []
+    for page_number in range(1, total_pages + 1):
+        candidates = workspace.load_page_hyphenation_candidates(page_number)
+        if candidates is None:
+            missing_pages.append(page_number)
+            continue
+        if candidates:
+            candidate_count += len(candidates)
+            pages_with_candidates.add(page_number)
+    return {
+        "status": "complete" if not missing_pages else "incomplete",
+        "candidate_count": candidate_count,
+        "pages_with_candidates": sorted(pages_with_candidates)[:100],
+        "missing_checkpoint_pages": missing_pages[:100],
+        "automatic_corrections": 0,
+        "note": "Visible hyphens are ambiguous and are reported for review; source text is not changed automatically.",
     }
 
 
@@ -541,6 +582,7 @@ def build_quality_report(
     structure = workspace.load_structure_analysis()
     content_stats = _document_statistics(workspace)
     document_structure = _document_structure_diagnostics(workspace, total_pages)
+    hyphenation = _hyphenation_diagnostics(workspace, total_pages)
     image_stats = _image_statistics(workspace, total_pages)
     image_stats["duplicate_cover_detection"] = _duplicate_cover_statistics(
         workspace, total_pages, content_classifications
@@ -690,6 +732,9 @@ def build_quality_report(
             "language_selection": job.language,
             "ocr_languages": ocr_languages_for_selection(job.language),
             "total_pages": total_pages,
+        },
+        "text_quality": {
+            "visible_hyphenation": hyphenation,
         },
         "marginalia": {
             "detected_items": len(marginalia["items"]) if marginalia else 0,

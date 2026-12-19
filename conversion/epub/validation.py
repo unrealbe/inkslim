@@ -161,8 +161,21 @@ def validate_epub(path: Path | str) -> tuple[str, ...]:
             if nav is None or nav.tag != _tag(_XHTML_NS, "html"):
                 raise ValueError("Navigation resource is not valid XHTML")
             toc = nav.find(f".//{_tag(_XHTML_NS, 'nav')}")
-            if toc is None or not toc.findall(f".//{_tag(_XHTML_NS, 'a')}"):
+            toc_links = toc.findall(f".//{_tag(_XHTML_NS, 'a')}") if toc is not None else []
+            if not toc_links:
                 raise ValueError("Navigation document has no table-of-contents links")
+            toc_spine_targets = []
+            for link in toc_links:
+                href = link.get("href", "")
+                resolved = _resolve_href(nav_path, href) if href else None
+                if resolved is not None and resolved[0] in spine_paths:
+                    toc_spine_targets.append(resolved[0])
+            missing_toc_targets = [path for path in spine_paths if path not in toc_spine_targets]
+            if missing_toc_targets:
+                raise ValueError(
+                    "Navigation table of contents does not link to every spine document: "
+                    + ", ".join(missing_toc_targets[:10])
+                )
 
             has_readable_text = False
             for chapter_path in spine_paths:
