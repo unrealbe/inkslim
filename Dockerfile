@@ -18,11 +18,11 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && tesseract --version \
  && langs="$(tesseract --list-langs 2>&1)" \
- && printf '%s\\n' "$langs" | grep -Fxq eng \
- && printf '%s\\n' "$langs" | grep -Fxq nld \
- && printf '%s\\n' "$langs" | grep -Fxq fra \
- && printf '%s\\n' "$langs" | grep -Fxq deu \
- && printf '%s\\n' "$langs" | grep -Fxq osd
+ && printf '%s\n' "$langs" | grep -Fxq eng \
+ && printf '%s\n' "$langs" | grep -Fxq nld \
+ && printf '%s\n' "$langs" | grep -Fxq fra \
+ && printf '%s\n' "$langs" | grep -Fxq deu \
+ && printf '%s\n' "$langs" | grep -Fxq osd
 
 WORKDIR /app
 COPY requirements.txt ./
