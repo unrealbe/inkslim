@@ -185,6 +185,13 @@ def test_quality_report_renderer_displays_structure_warning_as_user_facing_text(
         "job": {"input_name": "sample.pdf", "total_pages": 4},
         "summary": {"pages_with_results": 4, "total_pages": 4, "decisions": {}, "result_sources": {}},
         "content_quality": {"text_page_coverage": 1, "pages_with_text": 4, "pages_without_text": 0},
+        "text_quality": {
+            "visible_hyphenation": {
+                "status": "complete",
+                "candidate_count": 2,
+                "pages_with_candidates": [2, 4],
+            },
+        },
         "images": {},
         "duplicate_covers": {
             "status": "complete",
@@ -198,7 +205,11 @@ def test_quality_report_renderer_displays_structure_warning_as_user_facing_text(
         },
         "document_structure": {
             "status": "available",
-            "reading_order": {"status": "ok", "out_of_order_transitions": 0},
+            "reading_order": {
+            "status": "review",
+            "out_of_order_transitions": 0,
+            "out_of_order_paragraph_transitions": 1,
+        },
             "duplicate_headings": {
                 "count": 1,
                 "occurrences": [{"occurrence_count": 2, "page_numbers": [2, 4]}],
@@ -248,6 +259,12 @@ const fetch = async () => ({{ ok: true, json: async () => report }});
 showQualityReport("/report");
 setImmediate(() => {{
   const rendered = panel.textContent;
+  if (!rendered.includes("1 paragraph-order issue(s)")) {{
+    throw new Error("Paragraph reading-order diagnostic was not rendered: " + rendered);
+  }}
+  if (!rendered.includes("Visible line-end hyphenation: 2 candidate(s) · Source pages 2, 4 · source text unchanged")) {{
+    throw new Error("Visible hyphenation diagnostic was not rendered: " + rendered);
+  }}
   if (!rendered.includes("Possible repeated headings: 1 · Source pages 2, 4")) {{
     throw new Error("Repeated-heading summary was not rendered: " + rendered);
   }}
