@@ -360,12 +360,13 @@ def _promote_headings_to_chapters(
     if not heading_positions:
         return [single_chapter]
 
+    sorted_positions = sorted(heading_positions)
     promoted_positions: set[int] = set()
-    for position in sorted(heading_positions):
-        next_heading = next(
-            (candidate for candidate in sorted(heading_positions) if candidate > position),
-            len(paragraphs),
-        )
+    boundaries = zip(
+        sorted_positions,
+        [*sorted_positions[1:], len(paragraphs)],
+    )
+    for position, next_heading in boundaries:
         following_word_count = sum(
             len(paragraph.text.split())
             for paragraph in paragraphs[position + 1:next_heading]
