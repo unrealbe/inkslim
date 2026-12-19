@@ -163,12 +163,14 @@ def test_build_document_model_fallback_single_chapter():
 
 def test_build_document_model_promotes_display_headings():
     """When no explicit chapter labels exist, display headings are promoted to chapters."""
+    prologue_body = " ".join(["The world began in darkness."] * 25)
+    part_one_body = " ".join(["The sun rose above the mountains."] * 25)
     cleaned_pages = {
         1: [
             _para(1, "PROLOGUE"),
-            _para(2, " ".join(["The world began in darkness."] * 25)),
+            _para(2, prologue_body),
             _para(3, "PART ONE"),
-            _para(4, " ".join(["The sun rose above the mountains."] * 25)),
+            _para(4, part_one_body),
         ],
     }
     structure_analysis = {
@@ -207,17 +209,17 @@ def test_build_document_model_promotes_display_headings():
     # Should be promoted into chapters
     assert len(doc.chapters) == 2
     assert doc.chapters[0].title == "PROLOGUE"
-    assert doc.chapters[0].paragraphs[0].text == "The world began in darkness."
+    assert doc.chapters[0].paragraphs[0].text == prologue_body
     assert doc.chapters[1].title == "PART ONE"
-    assert doc.chapters[1].paragraphs[0].text == "The sun rose above the mountains."
+    assert doc.chapters[1].paragraphs[0].text == part_one_body
 
 
 @pytest.mark.parametrize(
-    ("following_words", "expected_chapters"),
-    [(99, 1), (100, 2), (120, 2)],
+    ("following_words", "is_promoted"),
+    [(99, False), (100, True), (120, True)],
 )
 def test_heading_promotion_requires_minimum_following_word_count(
-    following_words, expected_chapters
+    following_words, is_promoted
 ):
     body = " ".join(["word"] * following_words)
     cleaned_pages = {
@@ -238,18 +240,17 @@ def test_heading_promotion_requires_minimum_following_word_count(
         total_pages=1, title="Example",
     )
 
-    assert len(doc.chapters) == expected_chapters
-    assert sum(len(ch.paragraphs) for ch in doc.chapters) == (
-        2 if following_words < 100 else 1
-    )
-    if following_words < 100:
+    # A leading heading promoted to a chapter replaces the fallback title;
+    # it does not create an empty document-title chapter.
+    assert len(doc.chapters) == 1
+    if is_promoted:
+        assert doc.chapters[0].title == "SHORT SECTION"
+        assert [p.text for p in doc.chapters[0].paragraphs] == [body]
+    else:
         assert doc.chapters[0].title == "Example"
         assert [p.text for p in doc.chapters[0].paragraphs] == [
             "SHORT SECTION", body,
         ]
-    else:
-        assert doc.chapters[0].title == "SHORT SECTION"
-        assert [p.text for p in doc.chapters[0].paragraphs] == [body]
 
 
 def test_heading_promotion_uses_paragraph_identity_not_matching_text():
@@ -265,7 +266,9 @@ def test_heading_promotion_uses_paragraph_identity_not_matching_text():
     structure_analysis = {"heading_count": 1, "chapters": []}
     page_annotations = {
         1: [{
-            "paragraph_index": 1,
+            # The second occurrence is the annotated heading; the first is
+            # ordinary body text with identical wording.
+            "paragraph_index": 2,
             "text": heading,
             "kind": "display_heading",
             "chapter_start": False,
