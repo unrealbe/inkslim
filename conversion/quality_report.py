@@ -117,7 +117,7 @@ def _document_structure_diagnostics(workspace: JobWorkspace, total_pages: int) -
         {"from_page": previous[0], "from_paragraph": previous[1],
          "to_page": current[0], "to_paragraph": current[1]}
         for previous, current in zip(source_positions, source_positions[1:])
-        if current <= previous
+        if current[0] == previous[0] and current[1] <= previous[1]
     ]
     duplicate_headings = [
         {

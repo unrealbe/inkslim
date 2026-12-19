@@ -154,3 +154,16 @@ def test_epub_validation_selects_toc_not_landmarks_nav(tmp_path: Path):
                 data = text.encode("utf-8")
             output.writestr(info, data)
     assert validate_epub(updated) == ()
+
+
+def test_page_order_regression_is_not_double_counted_as_paragraph_order():
+    model = DocumentModel(
+        metadata=EpubMetadata(title="Page order", language="en"),
+        chapters=[DocumentChapter(title="Page order", paragraphs=[
+            DocumentParagraph("Later source page", source_page=2, paragraph_index=1),
+            DocumentParagraph("Earlier source page", source_page=1, paragraph_index=1),
+        ])],
+    )
+    result = _document_structure_diagnostics(_DocumentWorkspace(model), 2)
+    assert result["reading_order"]["out_of_order_transitions"] == 1
+    assert result["reading_order"]["out_of_order_paragraph_transitions"] == 0
