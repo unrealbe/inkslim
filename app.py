@@ -1400,9 +1400,10 @@ function showQualityReport(url) {
     structureDetails.className = "meta";
     if (structure.status === "available") {
       const readingOrder = structure.reading_order || {};
-      structureDetails.textContent = "Source-page order: " +
+      structureDetails.textContent = "Source order: " +
         (readingOrder.status === "review" ? "review needed" : "OK") +
-        " · " + (readingOrder.out_of_order_transitions || 0) + " out-of-order transitions";
+        " · " + (readingOrder.out_of_order_transitions || 0) + " page-order issue(s)" +
+        " · " + (readingOrder.out_of_order_paragraph_transitions || 0) + " paragraph-order issue(s)";
       panel.append(structureTitle,aiStatus,structureDetails);
       const duplicateHeadings = structure.duplicate_headings || {};
       if (Number(duplicateHeadings.count) > 0) {
@@ -1426,6 +1427,29 @@ function showQualityReport(url) {
       structureDetails.textContent = "Document structure checks are unavailable.";
       panel.append(structureTitle,aiStatus,structureDetails);
     }
+    const textQuality = report.text_quality || {};
+    const hyphenation = textQuality.visible_hyphenation || {};
+    const textQualityTitle = document.createElement("h3");
+    textQualityTitle.textContent = "Text quality";
+    const hyphenationDetails = document.createElement("p");
+    hyphenationDetails.className = "meta";
+    if (!Object.prototype.hasOwnProperty.call(textQuality, "visible_hyphenation")) {
+      hyphenationDetails.textContent = "Visible line-end hyphenation check unavailable for this report";
+    } else if (hyphenation.status === "complete") {
+      const candidatePages = (hyphenation.pages_with_candidates || []).join(", ");
+      hyphenationDetails.textContent = "Visible line-end hyphenation: " +
+        (hyphenation.candidate_count || 0) + " candidate(s)" +
+        (candidatePages ? " · Source pages " + candidatePages : "") +
+        " · source text unchanged";
+    } else if (hyphenation.status === "incomplete") {
+      hyphenationDetails.textContent = "Visible line-end hyphenation check incomplete" +
+        (hyphenation.missing_checkpoint_pages && hyphenation.missing_checkpoint_pages.length
+          ? " · Missing checkpoints on pages " + hyphenation.missing_checkpoint_pages.join(", ")
+          : "");
+    } else {
+      hyphenationDetails.textContent = "Visible line-end hyphenation check unavailable for this report";
+    }
+    panel.append(textQualityTitle,hyphenationDetails);
     const warningTitle = document.createElement("h3");
     warningTitle.textContent = "Content warnings";
     const warnings = document.createElement("p");

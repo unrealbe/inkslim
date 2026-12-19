@@ -4,7 +4,7 @@ from collections import defaultdict
 from copy import deepcopy
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _PAGE_NUMBER = re.compile(r'^(?:[-–—]\s*)?(?:\d{1,4}|[ivxlcdm]{1,12})(?:\s*[-–—])?$', re.IGNORECASE)
 
 def _bbox(paragraph):
@@ -39,7 +39,13 @@ def detect_repeated_marginalia(pages: dict[int, list[dict[str, Any]]], *, total_
     for (region, key), items in repeated.items():
         page_ids = sorted({x['page_number'] for x in items})
         if len(page_ids) < threshold: continue
-        detected.append({'kind': region, 'normalized_text': key, 'text': items[0]['text'], 'page_numbers': page_ids, 'occurrence_count': len(items), 'reason': 'same_normalized_text_repeated_in_page_margin'})
+        xs = [item['center_x'] for item in items]
+        ys = [item['center_y'] for item in items]
+        # Repeated words in a page margin are not necessarily running furniture.
+        # Require a stable horizontal and vertical position before removing them.
+        if max(xs) - min(xs) > 0.10 or max(ys) - min(ys) > 0.035:
+            continue
+        detected.append({'kind': region, 'normalized_text': key, 'text': items[0]['text'], 'page_numbers': page_ids, 'occurrence_count': len(items), 'reason': 'same_normalized_text_repeated_at_consistent_margin_position'})
         for item in items: removed[item['page_number']].add(item['paragraph_index'])
     for region, items in numbers.items():
         page_ids = sorted({x['page_number'] for x in items})

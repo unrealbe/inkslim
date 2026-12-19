@@ -293,3 +293,49 @@ def test_legacy_structure_checkpoint_is_rebuilt_once_for_heading_confidence(tmp_
 
     assert worker.run_once()
     assert len(rebuild_calls) == 1
+
+
+def test_old_marginalia_checkpoint_rebuilds_cleaned_and_derived_outputs(tmp_path, monkeypatch):
+    source = make_scanned_pdf(tmp_path / "old-marginalia.pdf")
+    store = JobStore(tmp_path / "jobs.sqlite3", tmp_path / "jobs")
+    job = store.create_job(source, source.name, language="eng")
+    processor = PdfConversionJobProcessor(engine=FakeOcrEngine())
+    worker = ConversionWorker(store, processor, worker_id="analysis")
+    assert worker.run_once()
+    assert store.get_job(job.id).status is JobStatus.READY_FOR_OCR
+
+    workspace = store.workspace(job.id)
+    workspace.save_marginalia_analysis({
+        "schema_version": 1,
+        "total_pages": 1,
+        "items": [],
+        "removed_paragraphs": 0,
+        "pages_with_removals": [],
+        "removed": [],
+    })
+    workspace.save_page_cleaned_paragraphs(1, [
+        {"paragraph_index": 0, "text": "STALE CLEANED TEXT"}
+    ])
+    workspace.stitched_paragraphs_path.write_text("stale stitched checkpoint", encoding="utf-8")
+
+    original_detect = ocr_processor.detect_repeated_marginalia
+    calls = []
+
+    def tracked_detect(*args, **kwargs):
+        calls.append(True)
+        return original_detect(*args, **kwargs)
+
+    monkeypatch.setattr(ocr_processor, "detect_repeated_marginalia", tracked_detect)
+    resumed_worker = ConversionWorker(store, processor, worker_id="resume")
+    assert resumed_worker.run_once()
+    assert store.get_job(job.id).status is JobStatus.COMPLETED
+    assert calls == [True]
+
+    marginalia = workspace.load_marginalia_analysis()
+    cleaned = workspace.load_page_cleaned_paragraphs(1)
+    stitched = workspace.load_stitched_paragraphs(1)
+    assert marginalia is not None and marginalia["schema_version"] == 2
+    assert cleaned is not None
+    assert cleaned[0]["text"] == "Dit is herkende tekst"
+    assert stitched is not None
+    assert "STALE CLEANED TEXT" not in str(stitched)
