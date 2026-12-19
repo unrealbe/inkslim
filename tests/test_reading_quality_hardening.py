@@ -54,7 +54,10 @@ def test_hyphenation_diagnostics_are_aggregated_without_exposing_text():
     assert result["pages_with_candidates"] == [1]
     assert result["missing_checkpoint_pages"] == [3]
     assert result["automatic_corrections"] == 0
-    assert "informa" not in str(result)
+    assert all(
+        value not in str(result)
+        for value in ("informa", "tie", "informatie")
+    )
 
 
 class _DocumentWorkspace:
@@ -167,3 +170,14 @@ def test_page_order_regression_is_not_double_counted_as_paragraph_order():
     result = _document_structure_diagnostics(_DocumentWorkspace(model), 2)
     assert result["reading_order"]["out_of_order_transitions"] == 1
     assert result["reading_order"]["out_of_order_paragraph_transitions"] == 0
+
+
+def test_repeated_margin_text_requires_consistent_vertical_position():
+    pages = {
+        1: [_paragraph(0, "Example Header", (0.1, 0.03, 0.5, 0.07))],
+        2: [_paragraph(0, "Example Header", (0.1, 0.06, 0.5, 0.10))],
+        3: [_paragraph(0, "Example Header", (0.1, 0.09, 0.5, 0.13))],
+    }
+    analysis, cleaned = detect_repeated_marginalia(pages, total_pages=3)
+    assert analysis["removed_paragraphs"] == 0
+    assert all(len(cleaned[page]) == 1 for page in pages)
