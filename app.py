@@ -1433,17 +1433,21 @@ function showQualityReport(url) {
     textQualityTitle.textContent = "Text quality";
     const hyphenationDetails = document.createElement("p");
     hyphenationDetails.className = "meta";
-    if (hyphenation.status === "complete") {
+    if (!Object.prototype.hasOwnProperty.call(textQuality, "visible_hyphenation")) {
+      hyphenationDetails.textContent = "Visible line-end hyphenation check unavailable for this report";
+    } else if (hyphenation.status === "complete") {
       const candidatePages = (hyphenation.pages_with_candidates || []).join(", ");
       hyphenationDetails.textContent = "Visible line-end hyphenation: " +
         (hyphenation.candidate_count || 0) + " candidate(s)" +
         (candidatePages ? " · Source pages " + candidatePages : "") +
         " · source text unchanged";
-    } else {
+    } else if (hyphenation.status === "incomplete") {
       hyphenationDetails.textContent = "Visible line-end hyphenation check incomplete" +
         (hyphenation.missing_checkpoint_pages && hyphenation.missing_checkpoint_pages.length
           ? " · Missing checkpoints on pages " + hyphenation.missing_checkpoint_pages.join(", ")
           : "");
+    } else {
+      hyphenationDetails.textContent = "Visible line-end hyphenation check unavailable for this report";
     }
     panel.append(textQualityTitle,hyphenationDetails);
     const warningTitle = document.createElement("h3");

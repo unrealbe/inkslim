@@ -32,6 +32,8 @@ def test_conversion_ui_exposes_upload_language_and_job_controls():
     assert 'value="fra+eng"' not in html
     assert 'id="conversion-language"' in html
     assert 'id="report-panel"' in html
+    assert 'Visible line-end hyphenation check unavailable for this report' in html
+    assert 'Object.prototype.hasOwnProperty.call(textQuality, "visible_hyphenation")' in html
     assert 'Print / Save as PDF' in html
     assert 'View report' in html
     assert 'JSON report' in html

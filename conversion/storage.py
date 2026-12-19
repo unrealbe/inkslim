@@ -456,6 +456,8 @@ class JobWorkspace:
         for path in self.cleaned_dir.glob("*.json"):
             path.unlink(missing_ok=True)
         self.stitched_paragraphs_path.unlink(missing_ok=True)
+        # Gemini corrections are keyed to the old stitched paragraph indices.
+        self.ai_ocr_corrections_path.unlink(missing_ok=True)
         self.invalidate_structure_derived_outputs()
 
     @property

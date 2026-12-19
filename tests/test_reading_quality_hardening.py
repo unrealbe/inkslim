@@ -6,6 +6,7 @@ from conversion.document import DocumentChapter, DocumentModel, DocumentParagrap
 from conversion.epub import Block, Chapter, EpubMetadata, build_epub
 from conversion.epub.validation import validate_epub
 from conversion.pagination import detect_repeated_marginalia
+from conversion.storage import JobWorkspace
 from conversion.quality_report import _document_structure_diagnostics, _hyphenation_diagnostics
 
 
@@ -181,3 +182,22 @@ def test_repeated_margin_text_requires_consistent_vertical_position():
     analysis, cleaned = detect_repeated_marginalia(pages, total_pages=3)
     assert analysis["removed_paragraphs"] == 0
     assert all(len(cleaned[page]) == 1 for page in pages)
+
+
+def test_page_furniture_rebuild_invalidates_gemini_ocr_corrections(tmp_path: Path):
+    workspace = JobWorkspace(tmp_path / "job")
+    workspace.create()
+    workspace.save_ai_ocr_corrections({"schema_version": 1, "corrections": [
+        {"paragraph_index": 1, "corrected_text": "old paragraph"}
+    ]})
+    workspace.save_page_cleaned_paragraphs(1, [{"paragraph_index": 1, "text": "old paragraph"}])
+    workspace.save_stitched_paragraphs(
+        {1: [{"paragraph_index": 1, "text": "old paragraph"}]},
+        {"schema_version": 1, "total_pages": 1},
+    )
+
+    workspace.invalidate_page_furniture_derived_outputs()
+
+    assert workspace.load_ai_ocr_corrections() is None
+    assert workspace.load_page_cleaned_paragraphs(1) is None
+    assert workspace.load_stitched_paragraphs(1) is None
