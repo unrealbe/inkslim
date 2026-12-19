@@ -121,7 +121,7 @@ def test_epub_navigation_order_must_match_spine_order(tmp_path: Path):
                 text = data.decode("utf-8")
                 first = '<li><a href="chapter_0001.xhtml">Chapter 1</a></li>'
                 second = '<li><a href="chapter_0002.xhtml">Chapter 2</a></li>'
-                text = text.replace(first + "\\n      " + second, second + "\\n      " + first)
+                text = text.replace(first + "\n      " + second, second + "\n      " + first)
                 data = text.encode("utf-8")
             output.writestr(info, data)
     errors = validate_epub(broken)
