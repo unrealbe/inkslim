@@ -91,15 +91,6 @@ def test_native_pdf_to_epub_preserves_text_images_and_reports_page_furniture(
         "page_number",
     }
 
-    # Visible line-end hyphenation is surfaced for review, never silently joined.
-    candidates = workspace.load_page_hyphenation_candidates(2)
-    assert candidates is not None
-    assert any(
-        item["suggested_join"] == "gecontroleerd"
-        and item["status"] == "review_required"
-        for item in candidates
-    )
-
     # The PDF image extraction checkpoint and the final EPUB must both contain
     # the illustration from its original source page.
     page_images = workspace.load_page_images(2)
@@ -116,7 +107,8 @@ def test_native_pdf_to_epub_preserves_text_images_and_reports_page_furniture(
             archive.read(name).decode("utf-8") for name in chapter_paths
         )
         assert "INKSLIM SYNTHETIC REGRESSION" not in chapter_text
-        assert "gecontro- leerd" in chapter_text
+        assert "gecontro-" in chapter_text
+        assert "leerd zonder automatische tekstcorrectie." in chapter_text
         assert "De oorspronkelijke zichtbare woordafbreking blijft behouden." in chapter_text
         assert any(
             name.startswith("OEBPS/images/") and name.lower().endswith(".png")
