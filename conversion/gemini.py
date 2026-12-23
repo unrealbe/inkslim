@@ -242,21 +242,38 @@ def extract_structure_candidates(
                 })
 
     if len(candidates) > max_candidates:
-        # Reserve the essential quota for actual headings. Top-of-page and
-        # early-page snippets remain eligible for sampling so later chapters
-        # and backmatter headings are not crowded out.
-        essential_roles = {"chapter_start", "heading", "semantic_section_hint"}
-        essential = [c for c in candidates if c["role"] in essential_roles]
-        remaining = [c for c in candidates if c["role"] not in essential_roles]
-        allowed_remaining = max_candidates - len(essential)
-        if allowed_remaining > 0 and remaining:
-            step = max(1, len(remaining) // allowed_remaining)
-            candidates = sorted(
-                essential + remaining[::step][:allowed_remaining],
-                key=lambda x: (x["page_number"], x["paragraph_index"]),
-            )
-        else:
-            candidates = essential[:max_candidates]
+        # Preserve every heading already identified by deterministic analysis.
+        # Semantic text hints are useful but lower priority, followed by
+        # top-of-page and early-page snippets.
+        annotated_headings = [
+            c for c in candidates if c["role"] in {"chapter_start", "heading"}
+        ]
+        semantic_hints = [c for c in candidates if c["role"] == "semantic_section_hint"]
+        remaining = [
+            c for c in candidates
+            if c["role"] not in {"chapter_start", "heading", "semantic_section_hint"}
+        ]
+
+        def sample_evenly(items: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+            if limit <= 0:
+                return []
+            if limit >= len(items):
+                return items
+            if limit == 1:
+                return [items[len(items) // 2]]
+            step = (len(items) - 1) / (limit - 1)
+            return [items[round(index * step)] for index in range(limit)]
+
+        semantic_hints = sample_evenly(
+            semantic_hints, max(0, max_candidates - len(annotated_headings))
+        )
+        remaining_slots = max(
+            0, max_candidates - len(annotated_headings) - len(semantic_hints)
+        )
+        candidates = sorted(
+            annotated_headings + semantic_hints + sample_evenly(remaining, remaining_slots),
+            key=lambda x: (x["page_number"], x["paragraph_index"]),
+        )
 
     return candidates
 
