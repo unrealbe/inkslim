@@ -257,7 +257,22 @@ def _make_pdf_with_smask(
         alpha.paste(255, (size[0] // 2, 0, size[0], size[1]))
 
     pdf = pikepdf.Pdf.new()
-    smask_stream = pdf.make_stream(zlib.compress(alpha.tobytes(), level=6))
+    alpha_bytes = alpha.tobytes()
+    if predictor:
+        # PNG predictor 15 uses a per-row filter byte. Encode each row with
+        # the Up filter (2), storing differences from the previous row.
+        encoded_rows = bytearray()
+        previous_row = bytes(size[0])
+        for row_index in range(size[1]):
+            row = alpha_bytes[row_index * size[0] : (row_index + 1) * size[0]]
+            encoded_rows.append(2)
+            encoded_rows.extend(
+                (value - previous) & 0xFF
+                for value, previous in zip(row, previous_row)
+            )
+            previous_row = row
+        alpha_bytes = bytes(encoded_rows)
+    smask_stream = pdf.make_stream(zlib.compress(alpha_bytes, level=6))
     smask_stream["/Type"] = pikepdf.Name("/XObject")
     smask_stream["/Subtype"] = pikepdf.Name("/Image")
     smask_stream["/Width"] = size[0]
@@ -266,10 +281,9 @@ def _make_pdf_with_smask(
     smask_stream["/BitsPerComponent"] = 8
     smask_stream["/Filter"] = pikepdf.Name("/FlateDecode")
     if predictor:
-        # Predictor 1 is the identity transform but exercises DecodeParms handling.
         smask_stream["/DecodeParms"] = pikepdf.Dictionary(
             {
-                "/Predictor": 1,
+                "/Predictor": 15,
                 "/Colors": 1,
                 "/BitsPerComponent": 8,
                 "/Columns": size[0],
@@ -392,7 +406,10 @@ def test_optimize_smask_resampling_preserves_intermediate_alpha(client, tmp_path
 
 def test_optimize_supports_smask_flate_decode_parameters(client, tmp_path):
     original = _make_pdf_with_smask(
-        tmp_path / "predictor.pdf", size=(1600, 1600), predictor=True
+        tmp_path / "predictor.pdf",
+        size=(1600, 1600),
+        predictor=True,
+        solid_image=True,
     )
     response = post_pdf(
         client,
@@ -408,6 +425,15 @@ def test_optimize_supports_smask_flate_decode_parameters(client, tmp_path):
         smask = pdf.pages[0].Resources["/XObject"]["/Im0"]["/SMask"]
         assert int(smask["/Width"]) == 600
         assert "/DecodeParms" not in smask
+
+    rendered = render_patch(response.data)
+    transparent = rendered[:, 5:35]
+    opaque = rendered[:, 115:145]
+    assert transparent[:, :, 0].mean() > 220
+    assert transparent[:, :, 1].mean() < 35
+    assert transparent[:, :, 2].mean() < 35
+    assert opaque[:, :, 2].mean() > 150
+    assert opaque[:, :, 0].mean() < 100
 
 
 def test_optimize_skips_shared_smask(tmp_path):
