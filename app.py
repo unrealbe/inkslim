@@ -15,6 +15,7 @@ import stat
 import tempfile
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 import pikepdf
@@ -228,23 +229,129 @@ def pdf_page_pixel_limits(pdf, dpi):
     )
 
 
+def _count_pdf_object_references(pdf, target_objgens):
+    """Count references to candidate indirect objects in one PDF graph traversal."""
+    counts = {objgen: 0 for objgen in target_objgens}
+    visited = set()
+    scan_failed = False
+
+    def visit(value):
+        nonlocal scan_failed
+        try:
+            objgen = getattr(value, "objgen", (0, 0))
+            if objgen in counts:
+                counts[objgen] += 1
+                return
+            if objgen != (0, 0):
+                if objgen in visited:
+                    return
+                visited.add(objgen)
+            if isinstance(value, (pikepdf.Stream, pikepdf.Dictionary)):
+                for key in value.keys():
+                    visit(value[key])
+            elif isinstance(value, pikepdf.Array):
+                for item in value:
+                    visit(item)
+        except Exception:
+            scan_failed = True
+
+    try:
+        for root in list(pdf.objects):
+            objgen = getattr(root, "objgen", (0, 0))
+            if objgen in counts:
+                continue
+            if objgen != (0, 0):
+                if objgen in visited:
+                    continue
+                visited.add(objgen)
+            if isinstance(root, (pikepdf.Stream, pikepdf.Dictionary)):
+                for key in root.keys():
+                    visit(root[key])
+            elif isinstance(root, pikepdf.Array):
+                for item in root:
+                    visit(item)
+    except Exception:
+        scan_failed = True
+
+    if scan_failed:
+        return {objgen: 2 for objgen in counts}
+    return counts
+
+
+def _is_optimizable_smask(smask_obj, width, height, ref_counts):
+    """Return whether a soft mask is safe to resize with its owning image."""
+    if not isinstance(smask_obj, pikepdf.Stream):
+        return False
+    if ref_counts.get(smask_obj.objgen, 0) != 1:
+        return False
+    if smask_obj.get("/Subtype") != pikepdf.Name("/Image"):
+        return False
+    if (
+        smask_obj.get("/ImageMask", False)
+        or "/Matte" in smask_obj
+        or "/Mask" in smask_obj
+        or "/SMask" in smask_obj
+        or "/Decode" in smask_obj
+    ):
+        return False
+    if smask_obj.get("/ColorSpace") != pikepdf.Name("/DeviceGray"):
+        return False
+    if int(smask_obj.get("/BitsPerComponent", 0)) != 8:
+        return False
+    return (
+        int(smask_obj.get("/Width", 0)) == width
+        and int(smask_obj.get("/Height", 0)) == height
+    )
+
+
 def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
-    """Downsample large embedded images while retaining PDF text/vector content."""
+    """Downsample large embedded PDF images while preserving supported soft masks."""
     changed_images = 0
     skipped_images = 0
 
     with pikepdf.open(source) as pdf:
         max_width, max_height = pdf_page_pixel_limits(pdf, dpi)
 
+        # Count image-dictionary references, not page placements: one image XObject
+        # can safely be reused on multiple pages, but a mask shared by distinct
+        # image XObjects must remain untouched.
+        smask_objgens = set()
+        for candidate in list(pdf.objects):
+            try:
+                if (
+                    isinstance(candidate, pikepdf.Stream)
+                    and candidate.get("/Subtype") == pikepdf.Name("/Image")
+                ):
+                    smask = candidate.get("/SMask")
+                    if isinstance(smask, pikepdf.Stream):
+                        smask_objgens.add(smask.objgen)
+            except Exception:
+                continue
+        # A mask must have exactly one incoming reference in the whole PDF
+        # graph: its owner's /SMask entry. Any other use (including /XObject)
+        # means mutating it in place would change another image as well.
+        smask_ref_counts = (
+            _count_pdf_object_references(pdf, smask_objgens)
+            if smask_objgens
+            else {}
+        )
+
         # Iterate indirect PDF objects so images referenced from nested Form XObjects
-        # are included as well. Inline images and images with masks are left untouched.
+        # are included as well. Inline images and unsupported masks remain untouched.
         for obj in list(pdf.objects):
             try:
                 if not isinstance(obj, pikepdf.Stream):
                     continue
                 if obj.get("/Subtype") != pikepdf.Name("/Image"):
                     continue
-                if obj.get("/ImageMask", False) or "/SMask" in obj or "/Mask" in obj:
+                # A soft-mask stream is processed only through its owning image.
+                if obj.objgen in smask_ref_counts:
+                    continue
+                if (
+                    obj.get("/ImageMask", False)
+                    or "/Mask" in obj
+                    or "/SMaskInData" in obj
+                ):
                     skipped_images += 1
                     continue
 
@@ -257,18 +364,36 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
                 if int(obj.get("/BitsPerComponent", 8)) == 1:
                     skipped_images += 1
                     continue
+
+                smask_obj = obj.get("/SMask")
+                has_smask = isinstance(smask_obj, pikepdf.Stream)
+                if smask_obj is not None and not has_smask:
+                    skipped_images += 1
+                    continue
+                if has_smask and not _is_optimizable_smask(
+                    smask_obj, width, height, smask_ref_counts
+                ):
+                    skipped_images += 1
+                    continue
+
                 raw_bytes = obj.read_raw_bytes()
-                if len(raw_bytes) < min_kb * 1024:
+                smask_raw_bytes = smask_obj.read_raw_bytes() if has_smask else b""
+                if len(raw_bytes) + len(smask_raw_bytes) < min_kb * 1024:
                     continue
 
                 try:
-                    pil_image = pikepdf.PdfImage(obj).as_pil_image()
+                    pil_image = pikepdf.PdfImage(obj).as_pil_image(apply_mask=False)
                 except Exception:
                     skipped_images += 1
                     continue
 
+                smask_pil = None
+                converted = None
                 try:
-                    if "A" in pil_image.getbands() or pil_image.info.get("transparency") is not None:
+                    if not has_smask and (
+                        "A" in pil_image.getbands()
+                        or pil_image.info.get("transparency") is not None
+                    ):
                         skipped_images += 1
                         continue
 
@@ -277,8 +402,11 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
                         max(1, round(width * scale)),
                         max(1, round(height * scale)),
                     )
+                    resized = new_size != (width, height)
                     if new_size != pil_image.size:
-                        resized_image = pil_image.resize(new_size, Image.Resampling.LANCZOS)
+                        resized_image = pil_image.resize(
+                            new_size, Image.Resampling.LANCZOS
+                        )
                         pil_image.close()
                         pil_image = resized_image
 
@@ -300,11 +428,40 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
                         progressive=True,
                     )
                     jpeg_data = buffer.getvalue()
-                    converted.close()
 
-                    # Only replace a stream when it clearly pays off (at least 10 percent smaller);
-                    # this also avoids pointless generation loss on images that are already compact.
-                    if len(jpeg_data) > len(raw_bytes) * 0.9:
+                    new_smask_bytes = None
+                    if has_smask and resized:
+                        # Decode any supported source filter/predictor, resize the
+                        # grayscale alpha plane, then store raw 8-bit samples with
+                        # FlateDecode. Flate compression is lossless; resampling is not.
+                        decoded_smask = pikepdf.PdfImage(smask_obj).as_pil_image()
+                        try:
+                            smask_pil = decoded_smask.convert("L")
+                        finally:
+                            decoded_smask.close()
+                        if smask_pil.size != new_size:
+                            resized_smask = smask_pil.resize(
+                                new_size, Image.Resampling.LANCZOS
+                            )
+                            smask_pil.close()
+                            smask_pil = resized_smask
+                        new_smask_bytes = zlib.compress(smask_pil.tobytes(), level=9)
+
+                    if has_smask:
+                        original_total = len(raw_bytes) + len(smask_raw_bytes)
+                        optimized_mask_size = (
+                            len(new_smask_bytes)
+                            if new_smask_bytes is not None
+                            else len(smask_raw_bytes)
+                        )
+                        optimized_total = len(jpeg_data) + optimized_mask_size
+                        # Apply the same 10% threshold to the complete image/mask pair,
+                        # including when the existing mask is retained unchanged.
+                        if optimized_total > original_total * 0.9:
+                            skipped_images += 1
+                            continue
+                    elif len(jpeg_data) > len(raw_bytes) * 0.9:
+                        # Avoid pointless generation loss when the image is already compact.
                         skipped_images += 1
                         continue
 
@@ -313,12 +470,28 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
                     obj["/Height"] = new_size[1]
                     obj["/ColorSpace"] = color_space
                     obj["/BitsPerComponent"] = 8
-                    for key in ("/Decode", "/DecodeParms", "/SMaskInData"):
+                    for key in ("/Decode", "/DecodeParms"):
                         if key in obj:
                             del obj[key]
+
+                    if new_smask_bytes is not None:
+                        smask_obj.write(
+                            new_smask_bytes, filter=pikepdf.Name("/FlateDecode")
+                        )
+                        smask_obj["/Width"] = new_size[0]
+                        smask_obj["/Height"] = new_size[1]
+                        smask_obj["/ColorSpace"] = pikepdf.Name("/DeviceGray")
+                        smask_obj["/BitsPerComponent"] = 8
+                        if "/DecodeParms" in smask_obj:
+                            del smask_obj["/DecodeParms"]
+
                     changed_images += 1
                 finally:
                     pil_image.close()
+                    if converted is not None:
+                        converted.close()
+                    if smask_pil is not None:
+                        smask_pil.close()
             except Exception as exc:
                 # One unusual image should not prevent the rest of the PDF being optimized.
                 skipped_images += 1
@@ -333,8 +506,9 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
 
     if changed_images == 0 and skipped_images > 0:
         app.logger.warning(
-            "No images were optimized (%d skipped). Masked, bilevel or unsupported images "
-            "are left untouched.", skipped_images
+            "No images were optimized (%d skipped). Unsupported masks, bilevel or unsupported images "
+            "are left untouched.",
+            skipped_images,
         )
     app.logger.info(
         "PDF image optimization finished: images_changed=%d images_skipped=%d "
@@ -344,7 +518,6 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
         dpi,
         grayscale,
     )
-
 
 def render_pdf_for_ereader(source, destination, width, height, quality, grayscale, metadata):
     """Render every PDF page to an e-reader-sized JPEG and rebuild a simple PDF."""
