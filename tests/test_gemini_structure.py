@@ -744,3 +744,20 @@ def test_apply_gemini_structure_refinement_sanitizes_unknown_or_malformed_kind()
         total_pages=1,
     )
     assert updated["chapters"][0]["kind"] == "chapter"
+
+
+def test_semantic_hint_does_not_promote_long_body_paragraphs():
+    body = "The biography of the expedition is described in detail here. " * 4
+    candidates = extract_structure_candidates(
+        {32: [
+            {"paragraph_index": 0, "text": "The last story paragraph."},
+            {"paragraph_index": 1, "text": "Another paragraph."},
+            {"paragraph_index": 2, "text": "A third paragraph."},
+            {"paragraph_index": 3, "text": "A fourth paragraph."},
+            {"paragraph_index": 4, "text": body, "bbox": [0.1, 0.72, 0.9, 0.85]},
+        ]},
+        {"chapters": [], "excluded_pages": []},
+        {32: []},
+        35,
+    )
+    assert all(item["paragraph_index"] != 4 for item in candidates)
