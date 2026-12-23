@@ -5,10 +5,13 @@ from __future__ import annotations
 import io
 import json
 import urllib.error
+import zipfile
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from conversion.document import build_document_model
+from conversion.epub.builder import build_epub
 from conversion.gemini import (
     DEFAULT_GEMINI_MODEL,
     GeminiApiError,
@@ -737,6 +740,130 @@ def test_semantic_backmatter_headings_are_candidates_even_on_later_pages():
     assert excerpt["context_before"] == "Another layout paragraph."
     assert excerpt["context_after"] == "The tacticarium had been carved ..."
 
+
+
+def test_semantic_structure_uses_persisted_paragraph_indices_through_epub(tmp_path):
+    # Production paragraph reconstruction assigns identities starting at 1.
+    # Gemini must preserve those identities rather than returning enumerate()
+    # offsets (which start at 0).
+    stitched_pages = {
+        1: [
+            {"paragraph_index": 1, "text": "BLACK LIBRARY"},
+            {"paragraph_index": 2, "text": "Publisher promotion and website information."},
+            {"paragraph_index": 3, "text": "THE LONG AND HUNGRY ROAD"},
+            {"paragraph_index": 4, "text": "Adrian Tchaikovsky"},
+            {"paragraph_index": 5, "text": "The story begins here."},
+        ],
+        2: [
+            {"paragraph_index": 1, "text": "ABOUT THE AUTHOR"},
+            {"paragraph_index": 2, "text": "Adrian Tchaikovsky is the author of this story."},
+            {"paragraph_index": 3, "text": "An Extract from Leviathan"},
+            {"paragraph_index": 4, "text": "The tacticarium had been carved into the rock."},
+        ],
+    }
+    annotations = {
+        1: [
+            {"paragraph_index": 1, "kind": "display_heading", "chapter_start": False},
+            {"paragraph_index": 3, "kind": "display_heading", "chapter_start": False},
+        ],
+        2: [
+            {"paragraph_index": 1, "kind": "display_heading", "chapter_start": False},
+            {"paragraph_index": 3, "kind": "display_heading", "chapter_start": False},
+        ],
+    }
+    candidates = extract_structure_candidates(
+        stitched_pages,
+        {"chapters": [], "excluded_pages": []},
+        annotations,
+        2,
+    )
+    story_candidate = next(
+        item for item in candidates if item["text"] == "THE LONG AND HUNGRY ROAD"
+    )
+    assert story_candidate["paragraph_index"] == 3
+    assert story_candidate["role"] == "heading"
+    assert story_candidate["context_after"] == "Adrian Tchaikovsky"
+
+    structure, updated_annotations = apply_gemini_structure_refinement(
+        stitched_pages,
+        {"chapters": [], "excluded_pages": [], "heading_count": 4},
+        annotations,
+        {
+            "confidence": 0.96,
+            "chapters": [
+                {"page_number": 1, "paragraph_index": 3,
+                 "title": "The Long and Hungry Road", "kind": "story"},
+                {"page_number": 2, "paragraph_index": 1,
+                 "title": "About the Author", "kind": "author_bio"},
+                {"page_number": 2, "paragraph_index": 3,
+                 "title": "An Extract from Leviathan", "kind": "excerpt"},
+            ],
+        },
+        total_pages=2,
+    )
+
+    assert [
+        (item["page_number"], item["paragraph_index"], item["kind"])
+        for item in structure["chapters"]
+    ] == [
+        (1, 3, "story"),
+        (2, 1, "author_bio"),
+        (2, 3, "excerpt"),
+    ]
+    assert [
+        item["paragraph_index"] for item in updated_annotations[1]
+        if item["chapter_start"]
+    ] == [3]
+    assert [
+        item["paragraph_index"] for item in updated_annotations[2]
+        if item["chapter_start"]
+    ] == [1, 3]
+
+    document = build_document_model(
+        stitched_pages,
+        structure,
+        updated_annotations,
+        total_pages=2,
+        title="The Long and Hungry Road",
+        author="Adrian Tchaikovsky",
+    )
+    assert [chapter.title for chapter in document.chapters] == [
+        "Front matter",
+        "The Long and Hungry Road",
+        "About the Author",
+        "An Extract from Leviathan",
+    ]
+    assert [paragraph.text for paragraph in document.chapters[0].paragraphs] == [
+        "BLACK LIBRARY",
+        "Publisher promotion and website information.",
+    ]
+    assert document.chapters[1].paragraphs[0].text == "Adrian Tchaikovsky"
+    assert document.chapters[2].paragraphs[0].text.startswith(
+        "Adrian Tchaikovsky is the author"
+    )
+    assert document.chapters[3].paragraphs[0].text.startswith(
+        "The tacticarium"
+    )
+
+    output = build_epub(
+        tmp_path / "semantic-structure.epub",
+        document.metadata,
+        document.to_epub_chapters(),
+    )
+    with zipfile.ZipFile(output) as archive:
+        chapter_files = sorted(
+            name for name in archive.namelist()
+            if name.startswith("OEBPS/chapter_") and name.endswith(".xhtml")
+        )
+        nav = archive.read("OEBPS/nav.xhtml").decode("utf-8")
+    assert len(chapter_files) == 4
+    for title in (
+        "Front matter",
+        "The Long and Hungry Road",
+        "About the Author",
+        "An Extract from Leviathan",
+    ):
+        assert title in nav
 
 
 def test_apply_gemini_structure_refinement_sanitizes_unknown_or_malformed_kind():
