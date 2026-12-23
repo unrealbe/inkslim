@@ -323,7 +323,7 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
                     continue
 
                 try:
-                    pil_image = pikepdf.PdfImage(obj).as_pil_image()
+                    pil_image = pikepdf.PdfImage(obj).as_pil_image(apply_mask=False)
                 except Exception:
                     skipped_images += 1
                     continue
