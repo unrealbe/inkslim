@@ -375,7 +375,11 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
                         # Decode any supported source filter/predictor, resize the
                         # grayscale alpha plane, then store raw 8-bit samples with
                         # FlateDecode. Flate compression is lossless; resampling is not.
-                        smask_pil = pikepdf.PdfImage(smask_obj).as_pil_image().convert("L")
+                        decoded_smask = pikepdf.PdfImage(smask_obj).as_pil_image()
+                        try:
+                            smask_pil = decoded_smask.convert("L")
+                        finally:
+                            decoded_smask.close()
                         if smask_pil.size != new_size:
                             resized_smask = smask_pil.resize(
                                 new_size, Image.Resampling.LANCZOS
