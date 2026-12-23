@@ -352,8 +352,11 @@ def test_optimize_smask_resizes_alpha_and_preserves_transparent_and_opaque_regio
     assert transparent[:, :, 0].mean() > 220
     assert transparent[:, :, 1].mean() < 35
     assert transparent[:, :, 2].mean() < 35
-    assert opaque[:, :, 2].mean() > 150
-    assert opaque[:, :, 0].mean() < 100
+    if grayscale:
+        assert np.abs(opaque[:, :, 0] - opaque[:, :, 2]).mean() < 8
+    else:
+        assert opaque[:, :, 2].mean() > 150
+        assert opaque[:, :, 0].mean() < 100
 
 
 def test_optimize_smask_resampling_preserves_intermediate_alpha(client, tmp_path):
