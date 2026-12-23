@@ -23,7 +23,7 @@ DEFAULT_OCR_CONFIDENCE_THRESHOLD = 75.0
 MAX_OCR_CORRECTION_BATCH_SIZE = 20
 MAX_OCR_CORRECTION_PARAGRAPHS = 200
 _SEMANTIC_SECTION_HINT = re.compile(
-    r"\\b(?:about the author|author biography|biography|"
+    r"\b(?:about the author|author biography|biography|"
     r"an? extract from|extract from|excerpt from|sample chapter|"
     r"acknowledgements?|afterword|epilogue|appendix|glossary|bibliography)\\b",
     re.IGNORECASE,
