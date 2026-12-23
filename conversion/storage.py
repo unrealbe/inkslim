@@ -537,7 +537,7 @@ class JobWorkspace:
             with path.open("r", encoding="utf-8") as stream:
                 value = json.load(stream)
             if (
-                value.get("schema_version") not in {1, 2, 3, 4}
+                value.get("schema_version") not in {1, 2, 3, 4, 5}
                 or type(value.get("total_pages")) is not int
                 or value["total_pages"] < 1
                 or not isinstance(value.get("chapters"), list)
