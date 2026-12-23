@@ -289,6 +289,8 @@ def _make_pdf_with_smask(
         img_stream["/BitsPerComponent"] = 8
         img_stream["/Filter"] = pikepdf.Name("/DCTDecode")
         img_stream["/SMask"] = smask_stream
+        if smask_in_data:
+            img_stream["/SMaskInData"] = 1
         return img_stream
 
     im0 = add_image()
