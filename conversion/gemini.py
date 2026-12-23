@@ -25,7 +25,7 @@ MAX_OCR_CORRECTION_PARAGRAPHS = 200
 _SEMANTIC_SECTION_HINT = re.compile(
     r"\b(?:about the author|author biography|biography|"
     r"an? extract from|extract from|excerpt from|sample chapter|"
-    r"acknowledgements?|afterword|epilogue|appendix|glossary|bibliography)\\b",
+    r"acknowledgements?|afterword|epilogue|appendix|glossary|bibliography)\b",
     re.IGNORECASE,
 )
 
