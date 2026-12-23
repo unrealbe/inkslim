@@ -330,7 +330,11 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
         # A mask must have exactly one incoming reference in the whole PDF
         # graph: its owner's /SMask entry. Any other use (including /XObject)
         # means mutating it in place would change another image as well.
-        smask_ref_counts = _count_pdf_object_references(pdf, smask_objgens)
+        smask_ref_counts = (
+            _count_pdf_object_references(pdf, smask_objgens)
+            if smask_objgens
+            else {}
+        )
 
         # Iterate indirect PDF objects so images referenced from nested Form XObjects
         # are included as well. Inline images and unsupported masks remain untouched.
