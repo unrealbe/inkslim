@@ -238,6 +238,7 @@ def _make_pdf_with_smask(
     predictor=False,
     mask_decode=False,
     smask_in_data=False,
+    include_smask=True,
 ):
     import zlib
 
@@ -288,7 +289,8 @@ def _make_pdf_with_smask(
         img_stream["/ColorSpace"] = pikepdf.Name("/DeviceRGB")
         img_stream["/BitsPerComponent"] = 8
         img_stream["/Filter"] = pikepdf.Name("/DCTDecode")
-        img_stream["/SMask"] = smask_stream
+        if include_smask:
+            img_stream["/SMask"] = smask_stream
         if smask_in_data:
             img_stream["/SMaskInData"] = 1
         return img_stream
@@ -498,3 +500,20 @@ def test_optimize_recompresses_smask_image_without_resizing(client, tmp_path):
         image = pdf.pages[0].Resources["/XObject"]["/Im0"]
         assert (int(image["/Width"]), int(image["/Height"])) == (600, 600)
         assert (int(image["/SMask"]["/Width"]), int(image["/SMask"]["/Height"])) == (600, 600)
+
+
+def test_optimize_skips_embedded_jpx_alpha_without_soft_mask(tmp_path):
+    source = tmp_path / "embedded-alpha.pdf"
+    _make_pdf_with_smask(
+        source,
+        size=(1200, 1200),
+        smask_in_data=True,
+        include_smask=False,
+    )
+    destination = tmp_path / "embedded-alpha-out.pdf"
+    app.optimize_pdf(source, destination, dpi=72, quality=65, min_kb=1, grayscale=False)
+
+    with pikepdf.open(destination) as pdf:
+        image = pdf.pages[0].Resources["/XObject"]["/Im0"]
+        assert int(image["/Width"]) == 1200
+        assert image["/SMaskInData"] == 1
