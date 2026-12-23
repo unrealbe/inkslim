@@ -234,14 +234,18 @@ def build_document_model(
     chapter_splits = structure_analysis.get("chapters", [])
 
     # Build a set of (page_number, paragraph_index) that start a new chapter.
-    chapter_start_keys: dict[tuple[int, int], str] = {}
+    chapter_start_keys: dict[tuple[int, int], tuple[str, str]] = {}
     for chapter_info in chapter_splits:
         key = (chapter_info["page_number"], chapter_info["paragraph_index"])
-        chapter_start_keys[key] = chapter_info["title"]
+        chapter_start_keys[key] = (
+            chapter_info["title"],
+            chapter_info.get("kind", "chapter"),
+        )
 
     # Walk all pages in order and distribute paragraphs into chapters.
     document_chapters: list[DocumentChapter] = []
     current_chapter: DocumentChapter | None = None
+    current_chapter_is_fallback = False
 
     excluded_pages = {
         page for page in structure_analysis.get("excluded_pages", [])
@@ -265,8 +269,18 @@ def build_document_model(
 
             # Check if this paragraph starts a new chapter.
             if key in chapter_start_keys:
-                chapter_title = chapter_start_keys[key]
+                chapter_title, chapter_kind = chapter_start_keys[key]
+                # Publisher material before the first real story heading is
+                # retained, but kept out of the story chapter itself.
+                if (
+                    chapter_kind in {"story", "prologue"}
+                    and current_chapter_is_fallback
+                    and current_chapter is not None
+                    and current_chapter.paragraphs
+                ):
+                    current_chapter.title = "Front matter"
                 current_chapter = DocumentChapter(title=chapter_title)
+                current_chapter_is_fallback = False
                 document_chapters.append(current_chapter)
                 # The chapter heading text itself is used as the chapter title,
                 # so we do not also emit it as a body paragraph.
@@ -289,6 +303,7 @@ def build_document_model(
             # If no chapter has been started yet, create a fallback.
             if current_chapter is None:
                 current_chapter = DocumentChapter(title=title)
+                current_chapter_is_fallback = True
                 document_chapters.append(current_chapter)
 
             current_chapter.paragraphs.append(block)
