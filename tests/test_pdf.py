@@ -76,6 +76,21 @@ def test_pdf_optimize_keeps_selectable_text(client, tmp_path):
         pdf.close()
 
 
+def test_optimize_skips_reference_scan_when_pdf_has_no_soft_masks(tmp_path, monkeypatch):
+    source = tmp_path / "source.pdf"
+    destination = tmp_path / "optimized.pdf"
+    make_test_pdf(source)
+
+    def unexpected_reference_scan(_pdf, _target_objgens):
+        raise AssertionError("reference scan should be skipped when there are no soft masks")
+
+    monkeypatch.setattr(app, "_count_pdf_object_references", unexpected_reference_scan)
+    app.optimize_pdf(
+        source, destination, dpi=72, quality=65, min_kb=1, grayscale=False
+    )
+    assert destination.is_file()
+
+
 def test_pdf_ereader_mode_rasterizes_pages(client, tmp_path):
     original = make_test_pdf(tmp_path / "source.pdf")
     response = post_pdf(
