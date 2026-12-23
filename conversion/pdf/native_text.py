@@ -7,6 +7,16 @@ from dataclasses import dataclass
 from typing import Any
 
 
+def _normalize_pdfium_text(text: str) -> str:
+    """Restore visible line-end hyphens that PDFium exposes as control markers.
+
+    PDFium uses U+0002 from bounded-text extraction and U+FFFE from
+    character-range extraction for a hyphen it identifies at a line break.
+    The glyph is visible in the source PDF, so preserve it in extracted text.
+    """
+    return text.replace("\\ufffe", "-").replace("\\x02", "-")
+
+
 @dataclass(frozen=True, slots=True)
 class NativeTextExtraction:
     text: str
@@ -155,6 +165,8 @@ def extract_native_page_result(
 
         for index in range(character_count):
             character = text_page.get_text_range(index, 1, errors="replace")
+            if character in {"\\ufffe", "\\x02"}:
+                character = "-"
             if not character:
                 continue
             if character in {"\\r", "\\n", "\\r\\n"}:
