@@ -439,7 +439,7 @@ def test_optimize_does_not_replace_smask_pair_without_combined_size_saving(tmp_p
     _make_pdf_with_smask(
         source,
         size=(1600, 1600),
-        page_size=(1600, 1600),
+        page_size=(1599, 1599),
         image_quality=15,
     )
     destination = tmp_path / "already-small-out.pdf"
@@ -471,3 +471,26 @@ def test_optimize_skips_unsupported_smask_variants(tmp_path, unsupported):
         image = pdf.pages[0].Resources["/XObject"]["/Im0"]
         assert int(image["/Width"]) == 1200
         assert int(image["/SMask"]["/Width"]) == 1200
+
+
+def test_optimize_recompresses_smask_image_without_resizing(client, tmp_path):
+    original = _make_pdf_with_smask(
+        tmp_path / "same-size.pdf",
+        size=(600, 600),
+        page_size=(600, 600),
+        solid_image=True,
+    )
+    response = post_pdf(
+        client,
+        original,
+        "same-size.pdf",
+        pdf_mode="optimize",
+        pdf_dpi="72",
+        quality="60",
+        min_kb="1",
+    )
+    assert response.status_code == 200, response.get_json(silent=True)
+    with pikepdf.open(io.BytesIO(response.data)) as pdf:
+        image = pdf.pages[0].Resources["/XObject"]["/Im0"]
+        assert (int(image["/Width"]), int(image["/Height"])) == (600, 600)
+        assert (int(image["/SMask"]["/Width"]), int(image["/SMask"]["/Height"])) == (600, 600)
