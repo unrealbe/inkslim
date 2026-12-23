@@ -617,3 +617,18 @@ def test_ai_semantic_sections_split_frontmatter_story_bio_and_excerpt():
     assert [paragraph.text for paragraph in doc.chapters[3].paragraphs] == [
         "The tacticarium had been carved into the rock.",
     ]
+
+
+def test_story_boundary_without_frontmatter_does_not_create_empty_chapter():
+    doc = build_document_model(
+        {1: [_para(0, "The Story"), _para(1, "The first paragraph.") ]},
+        {"chapters": [
+            {"page_number": 1, "paragraph_index": 0, "title": "The Story", "kind": "story"}
+        ]},
+        {1: [{"paragraph_index": 0, "text": "The Story",
+              "kind": "chapter_heading", "chapter_start": True}]},
+        total_pages=1,
+        title="The Story",
+    )
+    assert [chapter.title for chapter in doc.chapters] == ["The Story"]
+    assert [item.text for item in doc.chapters[0].paragraphs] == ["The first paragraph."]
