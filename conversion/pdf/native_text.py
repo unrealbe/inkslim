@@ -14,7 +14,7 @@ def _normalize_pdfium_text(text: str) -> str:
     character-range extraction for a hyphen it identifies at a line break.
     The glyph is visible in the source PDF, so preserve it in extracted text.
     """
-    return text.replace("\\ufffe", "-").replace("\\x02", "-")
+    return text.replace("\ufffe", "-").replace("\x02", "-")
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +79,9 @@ def extract_native_text(page: Any) -> NativeTextExtraction:
 
     text_page = page.get_textpage()
     try:
-        text = text_page.get_text_bounded(errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        text = _normalize_pdfium_text(
+            text_page.get_text_bounded(errors="replace")
+        ).replace("\r\n", "\n").replace("\r", "\n")
         character_count = int(text_page.count_chars())
         geometry_ratio = _geometry_ratio(
             text_page,
@@ -165,7 +167,7 @@ def extract_native_page_result(
 
         for index in range(character_count):
             character = text_page.get_text_range(index, 1, errors="replace")
-            if character in {"\\ufffe", "\\x02"}:
+            if character in {"\ufffe", "\x02"}:
                 character = "-"
             if not character:
                 continue
