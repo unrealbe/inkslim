@@ -133,6 +133,14 @@ def call_gemini_generate_content(
         raise GeminiApiError(f"Gemini API returned malformed response JSON: {exc}") from exc
 
 
+def _source_paragraph_index(paragraph: dict[str, Any], fallback_index: int) -> int:
+    """Return the persisted paragraph identity, falling back only for legacy data."""
+    value = paragraph.get("paragraph_index")
+    if type(value) is int and value >= 0:
+        return value
+    return fallback_index
+
+
 def extract_structure_candidates(
     stitched_pages: dict[int, list[dict[str, Any]]],
     structure_analysis: dict[str, Any],
@@ -159,7 +167,8 @@ def extract_structure_candidates(
     for context_page in range(1, total_pages + 1):
         if context_page in excluded_pages:
             continue
-        for context_index, context_paragraph in enumerate(stitched_pages.get(context_page, [])):
+        for fallback_index, context_paragraph in enumerate(stitched_pages.get(context_page, [])):
+            context_index = _source_paragraph_index(context_paragraph, fallback_index)
             context_text = " ".join(str(context_paragraph.get("text", "")).split()).strip()
             if context_text:
                 ordered_paragraphs.append(((context_page, context_index), context_text))
@@ -184,7 +193,8 @@ def extract_structure_candidates(
         paragraphs = stitched_pages.get(page_number, [])
         is_early_page = page_number <= min(15, total_pages)
 
-        for p_idx, paragraph in enumerate(paragraphs):
+        for paragraph_position, paragraph in enumerate(paragraphs):
+            p_idx = _source_paragraph_index(paragraph, paragraph_position)
             text = " ".join(str(paragraph.get("text", "")).split()).strip()
             if not text:
                 continue
@@ -212,7 +222,7 @@ def extract_structure_candidates(
                 or is_existing_chapter
                 or is_semantic_hint
                 or is_top_of_page_candidate
-                or (p_idx <= 2 and len(text) <= 150)
+                or (paragraph_position <= 2 and len(text) <= 150)
                 or (is_early_page and len(text) <= 100)
             )
 
@@ -226,7 +236,7 @@ def extract_structure_candidates(
                     role = "semantic_section_hint"
                 elif is_top_of_page_candidate:
                     role = "top_of_page"
-                elif is_early_page and p_idx <= 2:
+                elif is_early_page and paragraph_position <= 2:
                     role = "early_page_start"
 
                 key = (page_number, p_idx)
@@ -416,7 +426,13 @@ def apply_gemini_structure_refinement(
                 continue
 
             page_paragraphs = stitched_pages.get(page, [])
-            if type(p_idx) is not int or p_idx < 0 or p_idx >= len(page_paragraphs):
+            if type(p_idx) is not int or p_idx < 0:
+                continue
+            paragraphs_by_index = {
+                _source_paragraph_index(paragraph, fallback_index): paragraph
+                for fallback_index, paragraph in enumerate(page_paragraphs)
+            }
+            if p_idx not in paragraphs_by_index:
                 continue
 
             if not isinstance(title, str) or not title.strip():
@@ -498,8 +514,13 @@ def apply_gemini_structure_refinement(
                 annot["reason"] = matched_ch["reason"]
             else:
                 paragraphs = stitched_pages.get(page_number, [])
-                p_text = paragraphs[ch_pidx].get("text", matched_ch["title"])
-                p_box = paragraphs[ch_pidx].get("bbox", [0.1, 0.1, 0.9, 0.2])
+                paragraph_by_index = {
+                    _source_paragraph_index(paragraph, fallback_index): paragraph
+                    for fallback_index, paragraph in enumerate(paragraphs)
+                }
+                source_paragraph = paragraph_by_index[ch_pidx]
+                p_text = source_paragraph.get("text", matched_ch["title"])
+                p_box = source_paragraph.get("bbox", [0.1, 0.1, 0.9, 0.2])
                 annot_by_pidx[ch_pidx] = {
                     "paragraph_index": ch_pidx,
                     "text": p_text,
