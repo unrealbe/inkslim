@@ -557,3 +557,63 @@ def test_build_document_model_omits_only_explicitly_excluded_frontmatter_pages()
     assert [item.text for item in doc.chapters[0].paragraphs] == [
         "The actual story begins here."
     ]
+
+
+
+def test_ai_semantic_sections_split_frontmatter_story_bio_and_excerpt():
+    cleaned_pages = {
+        1: [
+            _para(0, "BLACK LIBRARY"),
+            _para(1, "Publisher promotion and formats."),
+            _para(2, "THE LONG AND HUNGRY ROAD"),
+            _para(3, "Adrian Tchaikovsky"),
+            _para(4, "The actual story begins here."),
+        ],
+        2: [
+            _para(0, "ABOUT THE AUTHOR"),
+            _para(1, "Adrian Tchaikovsky is the author of many books."),
+            _para(2, "An Extract from Leviathan"),
+            _para(3, "The tacticarium had been carved into the rock."),
+        ],
+    }
+    chapter_specs = [
+        (1, 2, "The Long and Hungry Road", "story"),
+        (2, 0, "About the Author", "author_bio"),
+        (2, 2, "An Extract from Leviathan", "excerpt"),
+    ]
+    structure = {
+        "heading_count": 3,
+        "chapters": [
+            {"page_number": page, "paragraph_index": index, "title": title, "kind": kind}
+            for page, index, title, kind in chapter_specs
+        ],
+    }
+    annotations = {
+        page: [
+            {"paragraph_index": index, "text": title, "kind": "chapter_heading",
+             "chapter_start": True}
+            for p, index, title, _kind in chapter_specs if p == page
+        ]
+        for page in (1, 2)
+    }
+    doc = build_document_model(
+        cleaned_pages, structure, annotations, total_pages=2,
+        title="The Long and Hungry Road", author="Adrian Tchaikovsky",
+    )
+
+    assert [chapter.title for chapter in doc.chapters] == [
+        "Front matter", "The Long and Hungry Road",
+        "About the Author", "An Extract from Leviathan",
+    ]
+    assert [paragraph.text for paragraph in doc.chapters[0].paragraphs] == [
+        "BLACK LIBRARY", "Publisher promotion and formats.",
+    ]
+    assert [paragraph.text for paragraph in doc.chapters[1].paragraphs] == [
+        "Adrian Tchaikovsky", "The actual story begins here.",
+    ]
+    assert [paragraph.text for paragraph in doc.chapters[2].paragraphs] == [
+        "Adrian Tchaikovsky is the author of many books.",
+    ]
+    assert [paragraph.text for paragraph in doc.chapters[3].paragraphs] == [
+        "The tacticarium had been carved into the rock.",
+    ]

@@ -234,10 +234,13 @@ def build_document_model(
     chapter_splits = structure_analysis.get("chapters", [])
 
     # Build a set of (page_number, paragraph_index) that start a new chapter.
-    chapter_start_keys: dict[tuple[int, int], str] = {}
+    chapter_start_keys: dict[tuple[int, int], tuple[str, str]] = {}
     for chapter_info in chapter_splits:
         key = (chapter_info["page_number"], chapter_info["paragraph_index"])
-        chapter_start_keys[key] = chapter_info["title"]
+        chapter_start_keys[key] = (
+            chapter_info["title"],
+            chapter_info.get("kind", "chapter"),
+        )
 
     # Walk all pages in order and distribute paragraphs into chapters.
     document_chapters: list[DocumentChapter] = []
@@ -265,7 +268,16 @@ def build_document_model(
 
             # Check if this paragraph starts a new chapter.
             if key in chapter_start_keys:
-                chapter_title = chapter_start_keys[key]
+                chapter_title, chapter_kind = chapter_start_keys[key]
+                # Publisher material before the first real story heading is
+                # retained, but kept out of the story chapter itself.
+                if (
+                    chapter_kind == "story"
+                    and current_chapter is not None
+                    and current_chapter.paragraphs
+                    and len(document_chapters) == 1
+                ):
+                    current_chapter.title = "Front matter"
                 current_chapter = DocumentChapter(title=chapter_title)
                 document_chapters.append(current_chapter)
                 # The chapter heading text itself is used as the chapter title,

@@ -10,7 +10,7 @@ import re
 import unicodedata
 from typing import Any
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 # Headings that are recognized only by their shape (a leading number, or short capitals) are
 # accepted from OCR text only when the OCR was reasonably sure about it. Artwork, spines and
 # logos give fragments such as "4 x Pa > a x oe I z m" that otherwise become chapters.
