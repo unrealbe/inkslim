@@ -729,3 +729,18 @@ def test_semantic_backmatter_headings_are_candidates_even_on_later_pages():
         stitched_pages, {"chapters": [], "excluded_pages": []}, {32: []}, 35
     )
     assert any(item["text"] == "An Extract from Leviathan" for item in candidates)
+
+
+def test_apply_gemini_structure_refinement_sanitizes_unknown_or_malformed_kind():
+    stitched_pages = {1: [{"paragraph_index": 0, "text": "Chapter title"}]}
+    structure = {"chapters": [], "excluded_pages": [], "heading_count": 0}
+    updated, _ = apply_gemini_structure_refinement(
+        stitched_pages,
+        structure,
+        {1: []},
+        {"confidence": 0.9, "chapters": [
+            {"page_number": 1, "paragraph_index": 0, "title": "Chapter title", "kind": []}
+        ]},
+        total_pages=1,
+    )
+    assert updated["chapters"][0]["kind"] == "chapter"
