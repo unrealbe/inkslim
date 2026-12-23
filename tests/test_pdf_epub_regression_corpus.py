@@ -29,10 +29,10 @@ def _make_synthetic_reading_quality_pdf(path: Path) -> Path:
 
         if page_number == 2:
             lines = [
-                "De informatieverwerking wordt op deze pagina gecontro-",
-                "leerd zonder automatische tekstcorrectie.",
-                "De oorspronkelijke zichtbare woordafbreking blijft behouden.",
-                "Deze regels vormen samen een doorlopende tekstpassage.",
+                "The informa-",
+                "tion on this page is retained without automatic correction.",
+                "The original visible word break remains unchanged.",
+                "These lines form one continuous reading passage.",
             ]
         else:
             lines = [
@@ -110,9 +110,9 @@ def test_native_pdf_to_epub_preserves_text_images_and_reports_page_furniture(
             archive.read(name).decode("utf-8") for name in chapter_paths
         )
         assert "INKSLIM SYNTHETIC REGRESSION" not in chapter_text
-        assert "gecontro-" in chapter_text
-        assert "leerd zonder automatische tekstcorrectie." in chapter_text
-        assert "De oorspronkelijke zichtbare woordafbreking blijft behouden." in chapter_text
+        assert "informa-" in chapter_text
+        assert "tion on this page is retained without automatic correction." in chapter_text
+        assert "The original visible word break remains unchanged." in chapter_text
         assert 'class="pdf-illustration"' in chapter_text
         assert "Source PDF page 2" in chapter_text
         assert "This paragraph follows the source-page illustration." in chapter_text
