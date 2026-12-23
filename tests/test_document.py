@@ -643,12 +643,12 @@ def test_story_boundary_without_frontmatter_does_not_create_empty_chapter():
     assert [item.text for item in doc.chapters[0].paragraphs] == ["The first paragraph."]
 
 
-def test_structure_analysis_checkpoint_accepts_schema_v4(tmp_path):
+def test_structure_analysis_checkpoint_accepts_schema_v5(tmp_path):
     from conversion.storage import JobWorkspace
 
-    workspace = JobWorkspace(tmp_path / "schema-v4")
+    workspace = JobWorkspace(tmp_path / "schema-v5")
     workspace.create()
-    analysis = {"schema_version": 4, "total_pages": 1, "chapters": []}
+    analysis = {"schema_version": 5, "total_pages": 1, "chapters": []}
     workspace.save_structure_analysis(analysis)
     assert workspace.load_structure_analysis() == analysis
 
