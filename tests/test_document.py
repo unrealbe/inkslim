@@ -293,6 +293,53 @@ def test_heading_promotion_uses_paragraph_identity_not_matching_text():
     assert chapters[1].title == heading
     assert [p.text for p in chapters[1].paragraphs] == [body]
 
+def test_build_document_model_uses_positional_identity_for_legacy_paragraphs():
+    # Older checkpoints may lack paragraph_index. Keep the same positional
+    # identity used by Gemini so a semantic boundary survives EPUB assembly.
+    doc = build_document_model(
+        {
+            1: [
+                {"text": "Publisher front matter."},
+                {"text": "THE MAIN STORY"},
+                {"text": "The story starts here."},
+            ],
+        },
+        {
+            "chapters": [
+                {
+                    "page_number": 1,
+                    "paragraph_index": 1,
+                    "title": "The Main Story",
+                    "kind": "story",
+                },
+            ],
+        },
+        {
+            1: [
+                {
+                    "paragraph_index": 1,
+                    "text": "THE MAIN STORY",
+                    "kind": "chapter_heading",
+                    "chapter_start": True,
+                },
+            ],
+        },
+        total_pages=1,
+        title="Example",
+    )
+
+    assert [chapter.title for chapter in doc.chapters] == [
+        "Front matter",
+        "The Main Story",
+    ]
+    assert [paragraph.text for paragraph in doc.chapters[0].paragraphs] == [
+        "Publisher front matter.",
+    ]
+    assert [paragraph.text for paragraph in doc.chapters[1].paragraphs] == [
+        "The story starts here.",
+    ]
+
+
 def test_build_document_model_empty_document():
     doc = build_document_model(
         {},
