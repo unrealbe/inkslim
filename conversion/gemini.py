@@ -23,7 +23,7 @@ DEFAULT_OCR_CONFIDENCE_THRESHOLD = 75.0
 MAX_OCR_CORRECTION_BATCH_SIZE = 20
 MAX_OCR_CORRECTION_PARAGRAPHS = 200
 _SEMANTIC_SECTION_HINT = re.compile(
-    r"\b(?:about the author|author biography|biography|"
+    r"^(?:about the author|author biography|biography|"
     r"an? extract from|extract from|excerpt from|sample chapter|"
     r"acknowledgements?|afterword|epilogue|appendix|glossary|bibliography)\b",
     re.IGNORECASE,
@@ -178,7 +178,7 @@ def extract_structure_candidates(
             y0 = box[1] if isinstance(box, (list, tuple)) and len(box) == 4 else None
 
             # Selection rules for candidates
-            is_semantic_hint = bool(_SEMANTIC_SECTION_HINT.search(text))
+            is_semantic_hint = len(text) <= 120 and bool(_SEMANTIC_SECTION_HINT.match(text))
             is_top_of_page_candidate = y0 is not None and y0 <= 0.45 and len(text) <= 120
             is_candidate = (
                 is_existing_heading
