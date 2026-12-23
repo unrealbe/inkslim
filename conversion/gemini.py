@@ -388,7 +388,7 @@ def apply_gemini_structure_refinement(
                 "story", "chapter", "prologue", "epilogue",
                 "author_bio", "excerpt", "backmatter", "frontmatter",
             }
-            if kind not in allowed_kinds:
+            if not isinstance(kind, str) or kind not in allowed_kinds:
                 kind = "chapter"
 
             valid_chapters.append({
