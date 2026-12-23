@@ -236,7 +236,14 @@ def test_structure_annotations_recovered_when_interrupted_after_global_analysis(
 
 
 
-def test_legacy_structure_checkpoint_is_rebuilt_once_for_heading_confidence(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("legacy_schema_version", "remove_confidence_field"),
+    [(2, True), (4, False)],
+    ids=["schema-v2-heading-filter", "schema-v4-semantic-indexes"],
+)
+def test_legacy_structure_checkpoint_is_rebuilt_once_for_heading_confidence(
+    tmp_path, monkeypatch, legacy_schema_version, remove_confidence_field
+):
     source = make_scanned_pdf(tmp_path / "legacy-structure.pdf")
     store = JobStore(tmp_path / "jobs.sqlite3", tmp_path / "jobs")
     job = store.create_job(source, source.name)
@@ -251,8 +258,9 @@ def test_legacy_structure_checkpoint_is_rebuilt_once_for_heading_confidence(tmp_
     workspace = store.workspace(job.id)
     structure = workspace.load_structure_analysis()
     assert structure is not None
-    structure["schema_version"] = 2
-    structure.pop("suppressed_low_confidence_headings")
+    structure["schema_version"] = legacy_schema_version
+    if remove_confidence_field:
+        structure.pop("suppressed_low_confidence_headings")
     workspace.save_structure_analysis(structure)
     # A cached Gemini structure result may contain headings accepted under the
     # old rules. It must be discarded when the structure schema changes.
@@ -269,7 +277,7 @@ def test_legacy_structure_checkpoint_is_rebuilt_once_for_heading_confidence(tmp_
 
     monkeypatch.setattr(ocr_processor, "detect_document_structure", counted_detect)
 
-    # Simulate resuming a schema-v2 job created before the confidence filter.
+    # Simulate resuming a job written with an older structure/index contract.
     with store._connect() as conn:
         conn.execute(
             "UPDATE jobs SET status = ?, worker_id = NULL WHERE id = ?",
