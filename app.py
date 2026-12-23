@@ -292,7 +292,11 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
                 # A soft-mask stream is processed only through its owning image.
                 if obj.objgen in smask_ref_counts:
                     continue
-                if obj.get("/ImageMask", False) or "/Mask" in obj:
+                if (
+                    obj.get("/ImageMask", False)
+                    or "/Mask" in obj
+                    or "/SMaskInData" in obj
+                ):
                     skipped_images += 1
                     continue
 
@@ -311,11 +315,8 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
                 if smask_obj is not None and not has_smask:
                     skipped_images += 1
                     continue
-                if has_smask and (
-                    "/SMaskInData" in obj
-                    or not _is_optimizable_smask(
-                        smask_obj, width, height, smask_ref_counts
-                    )
+                if has_smask and not _is_optimizable_smask(
+                    smask_obj, width, height, smask_ref_counts
                 ):
                     skipped_images += 1
                     continue
@@ -408,7 +409,7 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
                     obj["/Height"] = new_size[1]
                     obj["/ColorSpace"] = color_space
                     obj["/BitsPerComponent"] = 8
-                    for key in ("/Decode", "/DecodeParms", "/SMaskInData"):
+                    for key in ("/Decode", "/DecodeParms"):
                         if key in obj:
                             del obj[key]
 
