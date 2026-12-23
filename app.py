@@ -441,7 +441,7 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
 
     if changed_images == 0 and skipped_images > 0:
         app.logger.warning(
-            "No images were optimized (%d skipped). Masked, bilevel or unsupported images "
+            "No images were optimized (%d skipped). Unsupported masks, bilevel or unsupported images "
             "are left untouched.",
             skipped_images,
         )
