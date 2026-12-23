@@ -239,6 +239,8 @@ def _make_pdf_with_smask(
     mask_decode=False,
     smask_in_data=False,
     include_smask=True,
+    mask_also_xobject=False,
+    mask_filter="FlateDecode",
 ):
     import zlib
 
@@ -272,14 +274,18 @@ def _make_pdf_with_smask(
             )
             previous_row = row
         alpha_bytes = bytes(encoded_rows)
-    smask_stream = pdf.make_stream(zlib.compress(alpha_bytes, level=6))
+    if mask_filter == "DCTDecode":
+        mask_data = jpeg_bytes(alpha, quality=95)
+    else:
+        mask_data = zlib.compress(alpha_bytes, level=6)
+    smask_stream = pdf.make_stream(mask_data)
     smask_stream["/Type"] = pikepdf.Name("/XObject")
     smask_stream["/Subtype"] = pikepdf.Name("/Image")
     smask_stream["/Width"] = size[0]
     smask_stream["/Height"] = size[1]
     smask_stream["/ColorSpace"] = pikepdf.Name("/DeviceGray")
     smask_stream["/BitsPerComponent"] = 8
-    smask_stream["/Filter"] = pikepdf.Name("/FlateDecode")
+    smask_stream["/Filter"] = pikepdf.Name(f"/{mask_filter}")
     if predictor:
         smask_stream["/DecodeParms"] = pikepdf.Dictionary(
             {
@@ -312,6 +318,9 @@ def _make_pdf_with_smask(
     im0 = add_image()
     xobjects = pikepdf.Dictionary({"/Im0": im0})
     content_ops = b"1 0 0 rg 0 0 600 600 re f q 600 0 0 600 0 0 cm /Im0 Do Q"
+    if mask_also_xobject:
+        xobjects["/MaskAsImage"] = smask_stream
+        content_ops += b" q 100 0 0 100 0 0 cm /MaskAsImage Do Q"
     if shared:
         im1 = add_image()
         xobjects["/Im1"] = im1
@@ -396,6 +405,12 @@ def test_optimize_smask_resampling_preserves_intermediate_alpha(client, tmp_path
     )
     assert response.status_code == 200, response.get_json(silent=True)
 
+    assert len(response.data) < len(original)
+    with pikepdf.open(io.BytesIO(response.data)) as pdf:
+        image = pdf.pages[0].Resources["/XObject"]["/Im0"]
+        assert (int(image["/Width"]), int(image["/Height"])) == (600, 600)
+        assert (int(image["/SMask"]["/Width"]), int(image["/SMask"]["/Height"])) == (600, 600)
+
     rendered = render_patch(response.data)
     middle = rendered[:, 70:80]
     # The blue source should blend with the red page background at intermediate alpha.
@@ -472,7 +487,16 @@ def test_optimize_does_not_replace_smask_pair_without_combined_size_saving(tmp_p
         size=(1600, 1600),
         page_size=(1599, 1599),
         image_quality=15,
+        mask_filter="DCTDecode",
     )
+    with pikepdf.open(source) as source_pdf:
+        source_image = source_pdf.pages[0].Resources["/XObject"]["/Im0"]
+        source_mask = source_image["/SMask"]
+        source_image_bytes = source_image.read_raw_bytes()
+        source_mask_bytes = source_mask.read_raw_bytes()
+        source_image_filter = source_image["/Filter"]
+        source_mask_filter = source_mask["/Filter"]
+
     destination = tmp_path / "already-small-out.pdf"
     app.optimize_pdf(
         source, destination, dpi=72, quality=95, min_kb=1, grayscale=False
@@ -480,10 +504,15 @@ def test_optimize_does_not_replace_smask_pair_without_combined_size_saving(tmp_p
 
     with pikepdf.open(destination) as pdf:
         image = pdf.pages[0].Resources["/XObject"]["/Im0"]
+        mask = image["/SMask"]
+        assert image.read_raw_bytes() == source_image_bytes
+        assert mask.read_raw_bytes() == source_mask_bytes
+        assert image["/Filter"] == source_image_filter == pikepdf.Name("/DCTDecode")
+        assert mask["/Filter"] == source_mask_filter == pikepdf.Name("/DCTDecode")
         assert int(image["/Width"]) == 1600
         assert int(image["/Height"]) == 1600
-        assert int(image["/SMask"]["/Width"]) == 1600
-        assert image["/Filter"] == pikepdf.Name("/DCTDecode")
+        assert int(mask["/Width"]) == 1600
+        assert int(mask["/Height"]) == 1600
 
 
 @pytest.mark.parametrize("unsupported", ["matte", "decode", "smask-in-data"])
@@ -543,3 +572,22 @@ def test_optimize_skips_embedded_jpx_alpha_without_soft_mask(tmp_path):
         image = pdf.pages[0].Resources["/XObject"]["/Im0"]
         assert int(image["/Width"]) == 1200
         assert image["/SMaskInData"] == 1
+
+
+def test_optimize_skips_smask_also_referenced_as_normal_image_xobject(tmp_path):
+    source = tmp_path / "mask-also-image.pdf"
+    _make_pdf_with_smask(
+        source,
+        size=(1200, 1200),
+        mask_also_xobject=True,
+    )
+    destination = tmp_path / "mask-also-image-out.pdf"
+    app.optimize_pdf(source, destination, dpi=72, quality=65, min_kb=1, grayscale=False)
+
+    with pikepdf.open(destination) as pdf:
+        xobjects = pdf.pages[0].Resources["/XObject"]
+        owner_image = xobjects["/Im0"]
+        mask_as_image = xobjects["/MaskAsImage"]
+        assert int(owner_image["/Width"]) == 1200
+        assert int(owner_image["/SMask"]["/Width"]) == 1200
+        assert int(mask_as_image["/Width"]) == 1200
