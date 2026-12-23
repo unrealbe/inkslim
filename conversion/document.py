@@ -256,11 +256,12 @@ def build_document_model(
         if page_number in excluded_pages:
             continue
         paragraphs = cleaned_pages.get(page_number, [])
-        for paragraph in paragraphs:
+        for paragraph_position, paragraph in enumerate(paragraphs):
             p_index = paragraph.get("paragraph_index")
-            if p_index is None:
-                # Paragraphs without an index are body text.
-                p_index = -1
+            if type(p_index) is not int or p_index < 0:
+                # Legacy stitched checkpoints without persisted identities use
+                # the same positional fallback as Gemini candidate extraction.
+                p_index = paragraph_position
             text = _paragraph_text(paragraph)
             if not text:
                 continue
