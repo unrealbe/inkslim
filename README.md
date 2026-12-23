@@ -542,7 +542,7 @@ HTTP Basic Authentication should be used over HTTPS when credentials or document
 ### PDF
 
 - Password-protected PDFs are not supported; remove the password before uploading.
-- Optimize PDF can optimize images with dedicated, unshared 8-bit `/DeviceGray` `/SMask` soft masks. When downsampling, the alpha plane is resampled with Lanczos and stored using lossless Flate compression. It still skips `/Mask`, `/ImageMask`, shared `/SMask`, `/Matte` soft masks, custom mask `/Decode` arrays, alpha-bearing images without a supported soft mask, and one-bit bilevel image data. Inline PDF images and unsupported encodings may also remain unchanged.
+- Optimize PDF can optimize images with dedicated, unshared 8-bit `/DeviceGray` `/SMask` soft masks. When downsampling, the alpha plane is resampled with Lanczos and stored using lossless Flate compression. It still skips `/Mask`, `/ImageMask`, shared `/SMask`, `/Matte` soft masks, custom mask `/Decode` arrays, `/SMaskInData` (embedded JPX alpha), alpha-bearing images without a supported soft mask, and one-bit bilevel image data. Inline PDF images and unsupported encodings may also remain unchanged.
 - The DPI ceiling is derived from the largest page CropBox in the document, not the effective displayed size of each individual image. It is therefore an approximation, not a full page-content-aware preflight.
 - Some PDFs may not become smaller. Already optimized or bilevel scans can be left unchanged.
 - Rewriting a PDF can invalidate digital signatures and may affect interactive features.
