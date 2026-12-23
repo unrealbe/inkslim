@@ -178,17 +178,16 @@ def extract_structure_candidates(
             y0 = box[1] if isinstance(box, (list, tuple)) and len(box) == 4 else None
 
             # Selection rules for candidates
-            is_candidate = False
-            if is_existing_heading or is_existing_chapter:
-                is_candidate = True
-            elif p_idx <= 2 and len(text) <= 150:
-                is_candidate = True
-            elif y0 is not None and y0 <= 0.45 and len(text) <= 120:
-                is_candidate = True
-            elif _SEMANTIC_SECTION_HINT.search(text):
-                is_candidate = True
-            elif is_early_page and len(text) <= 100:
-                is_candidate = True
+            is_semantic_hint = bool(_SEMANTIC_SECTION_HINT.search(text))
+            is_top_of_page_candidate = y0 is not None and y0 <= 0.45 and len(text) <= 120
+            is_candidate = (
+                is_existing_heading
+                or is_existing_chapter
+                or is_semantic_hint
+                or is_top_of_page_candidate
+                or (p_idx <= 2 and len(text) <= 150)
+                or (is_early_page and len(text) <= 100)
+            )
 
             if is_candidate:
                 role = "body"
@@ -196,24 +195,31 @@ def extract_structure_candidates(
                     role = "chapter_start"
                 elif is_existing_heading:
                     role = "heading"
+                elif is_semantic_hint:
+                    role = "semantic_section_hint"
+                elif is_top_of_page_candidate:
+                    role = "top_of_page"
+                elif is_early_page and p_idx <= 2:
+                    role = "early_page_start"
 
                 previous_text = ""
                 next_text = ""
-                for neighbor in reversed(paragraphs[:p_idx]):
-                    previous_text = " ".join(str(neighbor.get("text", "")).split()).strip()
-                    if previous_text:
-                        break
-                for neighbor in paragraphs[p_idx + 1:]:
-                    next_text = " ".join(str(neighbor.get("text", "")).split()).strip()
-                    if next_text:
-                        break
+                if role != "body":
+                    for neighbor in reversed(paragraphs[:p_idx]):
+                        previous_text = " ".join(str(neighbor.get("text", "")).split()).strip()
+                        if previous_text:
+                            break
+                    for neighbor in paragraphs[p_idx + 1:]:
+                        next_text = " ".join(str(neighbor.get("text", "")).split()).strip()
+                        if next_text:
+                            break
                 candidates.append({
                     "page_number": page_number,
                     "paragraph_index": p_idx,
                     "text": text[:120],
                     "role": role,
-                    "context_before": previous_text[:160],
-                    "context_after": next_text[:160],
+                    "context_before": previous_text[:120],
+                    "context_after": next_text[:120],
                 })
 
     if len(candidates) > max_candidates:
