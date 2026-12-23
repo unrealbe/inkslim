@@ -237,6 +237,7 @@ def _make_pdf_with_smask(
     reuse_across_pages=False,
     predictor=False,
     mask_decode=False,
+    smask_in_data=False,
 ):
     import zlib
 
@@ -455,7 +456,7 @@ def test_optimize_does_not_replace_smask_pair_without_combined_size_saving(tmp_p
         assert image["/Filter"] == pikepdf.Name("/DCTDecode")
 
 
-@pytest.mark.parametrize("unsupported", ["matte", "decode"])
+@pytest.mark.parametrize("unsupported", ["matte", "decode", "smask-in-data"])
 def test_optimize_skips_unsupported_smask_variants(tmp_path, unsupported):
     source = tmp_path / f"{unsupported}.pdf"
     _make_pdf_with_smask(
@@ -463,6 +464,7 @@ def test_optimize_skips_unsupported_smask_variants(tmp_path, unsupported):
         size=(1200, 1200),
         with_matte=unsupported == "matte",
         mask_decode=unsupported == "decode",
+        smask_in_data=unsupported == "smask-in-data",
     )
     destination = tmp_path / f"{unsupported}-out.pdf"
     app.optimize_pdf(source, destination, dpi=72, quality=65, min_kb=1, grayscale=False)
