@@ -229,25 +229,23 @@ def pdf_page_pixel_limits(pdf, dpi):
     )
 
 
-def _count_pdf_object_references(pdf, target_objgen):
-    """Count direct references to an indirect object throughout the PDF graph."""
-    reference_count = 0
+def _count_pdf_object_references(pdf, target_objgens):
+    """Count references to candidate indirect objects in one PDF graph traversal."""
+    counts = {objgen: 0 for objgen in target_objgens}
     visited = set()
     scan_failed = False
 
     def visit(value):
-        nonlocal reference_count, scan_failed
+        nonlocal scan_failed
         try:
-            if isinstance(value, pikepdf.Stream) and value.objgen == target_objgen:
-                reference_count += 1
-                return
-
             objgen = getattr(value, "objgen", (0, 0))
+            if objgen in counts:
+                counts[objgen] += 1
+                return
             if objgen != (0, 0):
                 if objgen in visited:
                     return
                 visited.add(objgen)
-
             if isinstance(value, (pikepdf.Stream, pikepdf.Dictionary)):
                 for key in value.keys():
                     visit(value[key])
@@ -255,17 +253,13 @@ def _count_pdf_object_references(pdf, target_objgen):
                 for item in value:
                     visit(item)
         except Exception:
-            # An incomplete reference scan must fail closed: do not mutate a mask
-            # when the PDF object graph cannot be inspected reliably.
             scan_failed = True
 
-    # pdf.objects lists the indirect objects themselves; traverse each root's
-    # children without counting the root as a reference to itself.
     try:
         for root in list(pdf.objects):
-            if getattr(root, "objgen", (0, 0)) == target_objgen:
-                continue
             objgen = getattr(root, "objgen", (0, 0))
+            if objgen in counts:
+                continue
             if objgen != (0, 0):
                 if objgen in visited:
                     continue
@@ -279,7 +273,9 @@ def _count_pdf_object_references(pdf, target_objgen):
     except Exception:
         scan_failed = True
 
-    return 2 if scan_failed else reference_count
+    if scan_failed:
+        return {objgen: 2 for objgen in counts}
+    return counts
 
 
 def _is_optimizable_smask(smask_obj, width, height, ref_counts):
@@ -334,10 +330,7 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
         # A mask must have exactly one incoming reference in the whole PDF
         # graph: its owner's /SMask entry. Any other use (including /XObject)
         # means mutating it in place would change another image as well.
-        smask_ref_counts = {
-            objgen: _count_pdf_object_references(pdf, objgen)
-            for objgen in smask_objgens
-        }
+        smask_ref_counts = _count_pdf_object_references(pdf, smask_objgens)
 
         # Iterate indirect PDF objects so images referenced from nested Form XObjects
         # are included as well. Inline images and unsupported masks remain untouched.
