@@ -392,10 +392,16 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
                             smask_pil = resized_smask
                         new_smask_bytes = zlib.compress(smask_pil.tobytes(), level=9)
 
-                    if new_smask_bytes is not None:
+                    if has_smask:
                         original_total = len(raw_bytes) + len(smask_raw_bytes)
-                        optimized_total = len(jpeg_data) + len(new_smask_bytes)
-                        # Replace both streams only when their combined size falls by >=10%.
+                        optimized_mask_size = (
+                            len(new_smask_bytes)
+                            if new_smask_bytes is not None
+                            else len(smask_raw_bytes)
+                        )
+                        optimized_total = len(jpeg_data) + optimized_mask_size
+                        # Apply the same 10% threshold to the complete image/mask pair,
+                        # including when the existing mask is retained unchanged.
                         if optimized_total > original_total * 0.9:
                             skipped_images += 1
                             continue
