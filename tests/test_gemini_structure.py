@@ -6,6 +6,7 @@ import io
 import json
 import urllib.error
 import zipfile
+from xml.etree import ElementTree as ET
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -833,17 +834,16 @@ def test_semantic_structure_uses_persisted_paragraph_indices_through_epub(tmp_pa
         "About the Author",
         "An Extract from Leviathan",
     ]
-    assert [paragraph.text for paragraph in document.chapters[0].paragraphs] == [
-        "BLACK LIBRARY",
-        "Publisher promotion and website information.",
+    expected_paragraphs = [
+        ["BLACK LIBRARY", "Publisher promotion and website information."],
+        ["Adrian Tchaikovsky", "The story begins here."],
+        ["Adrian Tchaikovsky is the author of this story."],
+        ["The tacticarium had been carved into the rock."],
     ]
-    assert document.chapters[1].paragraphs[0].text == "Adrian Tchaikovsky"
-    assert document.chapters[2].paragraphs[0].text.startswith(
-        "Adrian Tchaikovsky is the author"
-    )
-    assert document.chapters[3].paragraphs[0].text.startswith(
-        "The tacticarium"
-    )
+    assert [
+        [paragraph.text for paragraph in chapter.paragraphs]
+        for chapter in document.chapters
+    ] == expected_paragraphs
 
     output = build_epub(
         tmp_path / "semantic-structure.epub",
@@ -855,15 +855,44 @@ def test_semantic_structure_uses_persisted_paragraph_indices_through_epub(tmp_pa
             name for name in archive.namelist()
             if name.startswith("OEBPS/chapter_") and name.endswith(".xhtml")
         )
-        nav = archive.read("OEBPS/nav.xhtml").decode("utf-8")
+        nav = ET.fromstring(archive.read("OEBPS/nav.xhtml"))
+        chapter_text = []
+        for filename in chapter_files:
+            chapter_root = ET.fromstring(archive.read(filename))
+            body = chapter_root.find("{http://www.w3.org/1999/xhtml}body")
+            assert body is not None
+            chapter_text.append([
+                node.text or ""
+                for node in body.iter()
+                if node.tag in {
+                    "{http://www.w3.org/1999/xhtml}p",
+                    "{http://www.w3.org/1999/xhtml}h2",
+                    "{http://www.w3.org/1999/xhtml}h3",
+                }
+            ])
+
     assert len(chapter_files) == 4
-    for title in (
+    assert chapter_text == expected_paragraphs
+    toc = nav.find(
+        ".//xhtml:nav[@epub:type='toc']",
+        {
+            "xhtml": "http://www.w3.org/1999/xhtml",
+            "epub": "http://www.idpf.org/2007/ops",
+        },
+    )
+    assert toc is not None
+    toc_links = toc.findall(
+        ".//xhtml:a", {"xhtml": "http://www.w3.org/1999/xhtml"}
+    )
+    assert [link.text for link in toc_links] == [
         "Front matter",
         "The Long and Hungry Road",
         "About the Author",
         "An Extract from Leviathan",
-    ):
-        assert title in nav
+    ]
+    assert [link.attrib["href"] for link in toc_links] == [
+        f"chapter_{index:04d}.xhtml" for index in range(1, 5)
+    ]
 
 
 def test_apply_gemini_structure_refinement_sanitizes_unknown_or_malformed_kind():
