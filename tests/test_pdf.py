@@ -249,7 +249,7 @@ def _make_pdf_with_smask(
         alpha_values = np.tile(
             np.linspace(0, 255, size[0], dtype=np.uint8), (size[1], 1)
         )
-        alpha = Image.fromarray(alpha_values, mode="L")
+        alpha = Image.fromarray(alpha_values)
     else:
         alpha = Image.new("L", size, 0)
         alpha.paste(255, (size[0] // 2, 0, size[0], size[1]))
