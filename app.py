@@ -311,8 +311,11 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
                 if smask_obj is not None and not has_smask:
                     skipped_images += 1
                     continue
-                if has_smask and not _is_optimizable_smask(
-                    smask_obj, width, height, smask_ref_counts
+                if has_smask and (
+                    "/SMaskInData" in obj
+                    or not _is_optimizable_smask(
+                        smask_obj, width, height, smask_ref_counts
+                    )
                 ):
                     skipped_images += 1
                     continue
