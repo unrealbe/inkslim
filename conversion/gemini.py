@@ -22,6 +22,12 @@ DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_OCR_CONFIDENCE_THRESHOLD = 75.0
 MAX_OCR_CORRECTION_BATCH_SIZE = 20
 MAX_OCR_CORRECTION_PARAGRAPHS = 200
+_SEMANTIC_SECTION_HINT = re.compile(
+    r"\\b(?:about the author|author biography|biography|"
+    r"an? extract from|extract from|excerpt from|sample chapter|"
+    r"acknowledgements?|afterword|epilogue|appendix|glossary|bibliography)\\b",
+    re.IGNORECASE,
+)
 
 
 class GeminiError(Exception):
@@ -178,6 +184,8 @@ def extract_structure_candidates(
             elif p_idx <= 2 and len(text) <= 150:
                 is_candidate = True
             elif y0 is not None and y0 <= 0.45 and len(text) <= 120:
+                is_candidate = True
+            elif _SEMANTIC_SECTION_HINT.search(text):
                 is_candidate = True
             elif is_early_page and len(text) <= 100:
                 is_candidate = True

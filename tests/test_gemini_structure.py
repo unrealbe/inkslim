@@ -714,3 +714,18 @@ def test_apply_gemini_structure_refinement_keeps_semantic_section_kinds():
     assert updated_annotations[1][0]["chapter_start"] is True
     assert updated_annotations[2][0]["chapter_start"] is True
     assert updated_annotations[2][1]["chapter_start"] is True
+
+
+def test_semantic_backmatter_headings_are_candidates_even_on_later_pages():
+    stitched_pages = {
+        32: [
+            {"paragraph_index": 0, "text": "The last paragraph of the story."},
+            {"paragraph_index": 1, "text": "Some additional layout text."},
+            {"paragraph_index": 2, "text": "An Extract from Leviathan",
+             "bbox": [0.1, 0.62, 0.9, 0.68]},
+        ],
+    }
+    candidates = extract_structure_candidates(
+        stitched_pages, {"chapters": [], "excluded_pages": []}, {32: []}, 35
+    )
+    assert any(item["text"] == "An Extract from Leviathan" for item in candidates)
