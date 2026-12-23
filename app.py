@@ -229,6 +229,50 @@ def pdf_page_pixel_limits(pdf, dpi):
     )
 
 
+def _count_pdf_object_references(pdf, target_objgen):
+    """Count direct references to an indirect object throughout the PDF graph."""
+    reference_count = 0
+    visited = set()
+
+    def visit(value):
+        nonlocal reference_count
+        if isinstance(value, pikepdf.Stream) and value.objgen == target_objgen:
+            reference_count += 1
+            return
+
+        objgen = getattr(value, "objgen", (0, 0))
+        if objgen != (0, 0):
+            if objgen in visited:
+                return
+            visited.add(objgen)
+
+        if isinstance(value, (pikepdf.Stream, pikepdf.Dictionary)):
+            for key in value.keys():
+                visit(value[key])
+        elif isinstance(value, pikepdf.Array):
+            for item in value:
+                visit(item)
+
+    # pdf.objects lists the indirect objects themselves; traverse each root's
+    # children without counting the root as a reference to itself.
+    for root in list(pdf.objects):
+        if getattr(root, "objgen", (0, 0)) == target_objgen:
+            continue
+        objgen = getattr(root, "objgen", (0, 0))
+        if objgen != (0, 0):
+            if objgen in visited:
+                continue
+            visited.add(objgen)
+        if isinstance(root, (pikepdf.Stream, pikepdf.Dictionary)):
+            for key in root.keys():
+                visit(root[key])
+        elif isinstance(root, pikepdf.Array):
+            for item in root:
+                visit(item)
+
+    return reference_count
+
+
 def _is_optimizable_smask(smask_obj, width, height, ref_counts):
     """Return whether a soft mask is safe to resize with its owning image."""
     if not isinstance(smask_obj, pikepdf.Stream):
@@ -266,7 +310,7 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
         # Count image-dictionary references, not page placements: one image XObject
         # can safely be reused on multiple pages, but a mask shared by distinct
         # image XObjects must remain untouched.
-        smask_ref_counts = {}
+        smask_objgens = set()
         for candidate in list(pdf.objects):
             try:
                 if (
@@ -275,11 +319,16 @@ def optimize_pdf(source, destination, dpi, quality, min_kb, grayscale):
                 ):
                     smask = candidate.get("/SMask")
                     if isinstance(smask, pikepdf.Stream):
-                        smask_ref_counts[smask.objgen] = (
-                            smask_ref_counts.get(smask.objgen, 0) + 1
-                        )
+                        smask_objgens.add(smask.objgen)
             except Exception:
                 continue
+        # A mask must have exactly one incoming reference in the whole PDF
+        # graph: its owner's /SMask entry. Any other use (including /XObject)
+        # means mutating it in place would change another image as well.
+        smask_ref_counts = {
+            objgen: _count_pdf_object_references(pdf, objgen)
+            for objgen in smask_objgens
+        }
 
         # Iterate indirect PDF objects so images referenced from nested Form XObjects
         # are included as well. Inline images and unsupported masks remain untouched.
