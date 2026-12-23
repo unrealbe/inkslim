@@ -394,6 +394,10 @@ def test_optimize_smask_resampling_preserves_intermediate_alpha(client, tmp_path
         solid_image=True,
         alpha_mode="gradient",
     )
+    with pikepdf.open(io.BytesIO(original)) as source_pdf:
+        source_image = source_pdf.pages[0].Resources["/XObject"]["/Im0"]
+        source_image_bytes = source_image.read_raw_bytes()
+        source_mask_bytes = source_image["/SMask"].read_raw_bytes()
     response = post_pdf(
         client,
         original,
@@ -408,8 +412,11 @@ def test_optimize_smask_resampling_preserves_intermediate_alpha(client, tmp_path
     assert len(response.data) < len(original)
     with pikepdf.open(io.BytesIO(response.data)) as pdf:
         image = pdf.pages[0].Resources["/XObject"]["/Im0"]
+        output_mask = image["/SMask"]
         assert (int(image["/Width"]), int(image["/Height"])) == (600, 600)
-        assert (int(image["/SMask"]["/Width"]), int(image["/SMask"]["/Height"])) == (600, 600)
+        assert (int(output_mask["/Width"]), int(output_mask["/Height"])) == (600, 600)
+        assert image.read_raw_bytes() != source_image_bytes
+        assert output_mask.read_raw_bytes() != source_mask_bytes
 
     rendered = render_patch(response.data)
     middle = rendered[:, 70:80]
@@ -539,8 +546,12 @@ def test_optimize_recompresses_smask_image_without_resizing(client, tmp_path):
         tmp_path / "same-size.pdf",
         size=(600, 600),
         page_size=(600, 600),
-        solid_image=True,
+        solid_image=False,
     )
+    with pikepdf.open(io.BytesIO(original)) as source_pdf:
+        source_image = source_pdf.pages[0].Resources["/XObject"]["/Im0"]
+        source_image_bytes = source_image.read_raw_bytes()
+        source_mask_bytes = source_image["/SMask"].read_raw_bytes()
     response = post_pdf(
         client,
         original,
@@ -553,25 +564,61 @@ def test_optimize_recompresses_smask_image_without_resizing(client, tmp_path):
     assert response.status_code == 200, response.get_json(silent=True)
     with pikepdf.open(io.BytesIO(response.data)) as pdf:
         image = pdf.pages[0].Resources["/XObject"]["/Im0"]
+        output_mask = image["/SMask"]
         assert (int(image["/Width"]), int(image["/Height"])) == (600, 600)
-        assert (int(image["/SMask"]["/Width"]), int(image["/SMask"]["/Height"])) == (600, 600)
+        assert (int(output_mask["/Width"]), int(output_mask["/Height"])) == (600, 600)
+        assert image.read_raw_bytes() != source_image_bytes
+        assert output_mask.read_raw_bytes() == source_mask_bytes
 
 
-def test_optimize_skips_embedded_jpx_alpha_without_soft_mask(tmp_path):
-    source = tmp_path / "embedded-alpha.pdf"
-    _make_pdf_with_smask(
-        source,
-        size=(1200, 1200),
-        smask_in_data=True,
-        include_smask=False,
+def _make_pdf_with_jpx_alpha(path):
+    rgba = Image.new("RGBA", (1200, 1200), (40, 120, 210, 128))
+    encoded = io.BytesIO()
+    try:
+        rgba.save(encoded, format="JPEG2000")
+    except (OSError, KeyError) as exc:
+        pytest.skip(f"Pillow JPEG2000 encoder is unavailable: {exc}")
+    finally:
+        rgba.close()
+
+    pdf = pikepdf.Pdf.new()
+    image = pdf.make_stream(encoded.getvalue())
+    image["/Type"] = pikepdf.Name("/XObject")
+    image["/Subtype"] = pikepdf.Name("/Image")
+    image["/Width"] = 1200
+    image["/Height"] = 1200
+    image["/ColorSpace"] = pikepdf.Name("/DeviceRGB")
+    image["/BitsPerComponent"] = 8
+    image["/Filter"] = pikepdf.Name("/JPXDecode")
+    image["/SMaskInData"] = 1
+
+    page = pdf.add_blank_page(page_size=(600, 600))
+    page["/Resources"] = pikepdf.Dictionary(
+        {"/XObject": pikepdf.Dictionary({"/Im0": image})}
     )
+    page["/Contents"] = pdf.make_stream(b"q 600 0 0 600 0 0 cm /Im0 Do Q")
+    pdf.save(path)
+    return path.read_bytes()
+
+
+def test_optimize_skips_actual_jpx_alpha_image(tmp_path):
+    source = tmp_path / "embedded-alpha.pdf"
+    _make_pdf_with_jpx_alpha(source)
+    with pikepdf.open(source) as source_pdf:
+        source_image = source_pdf.pages[0].Resources["/XObject"]["/Im0"]
+        assert source_image["/Filter"] == pikepdf.Name("/JPXDecode")
+        assert source_image["/SMaskInData"] == 1
+        source_bytes = source_image.read_raw_bytes()
+
     destination = tmp_path / "embedded-alpha-out.pdf"
     app.optimize_pdf(source, destination, dpi=72, quality=65, min_kb=1, grayscale=False)
 
     with pikepdf.open(destination) as pdf:
         image = pdf.pages[0].Resources["/XObject"]["/Im0"]
         assert int(image["/Width"]) == 1200
+        assert image["/Filter"] == pikepdf.Name("/JPXDecode")
         assert image["/SMaskInData"] == 1
+        assert image.read_raw_bytes() == source_bytes
 
 
 def test_optimize_skips_smask_also_referenced_as_normal_image_xobject(tmp_path):
