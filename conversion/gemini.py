@@ -155,6 +155,26 @@ def extract_structure_candidates(
             if isinstance(p_idx, int):
                 existing_headings[(page_num, p_idx)] = annot
 
+    ordered_paragraphs: list[tuple[tuple[int, int], str]] = []
+    for context_page in range(1, total_pages + 1):
+        if context_page in excluded_pages:
+            continue
+        for context_index, context_paragraph in enumerate(stitched_pages.get(context_page, [])):
+            context_text = " ".join(str(context_paragraph.get("text", "")).split()).strip()
+            if context_text:
+                ordered_paragraphs.append(((context_page, context_index), context_text))
+
+    previous_context: dict[tuple[int, int], str] = {}
+    next_context: dict[tuple[int, int], str] = {}
+    previous_text = ""
+    for context_key, context_text in ordered_paragraphs:
+        previous_context[context_key] = previous_text
+        previous_text = context_text
+    next_text = ""
+    for context_key, context_text in reversed(ordered_paragraphs):
+        next_context[context_key] = next_text
+        next_text = context_text
+
     candidates: list[dict[str, Any]] = []
 
     for page_number in range(1, total_pages + 1):
@@ -177,9 +197,16 @@ def extract_structure_candidates(
             box = paragraph.get("bbox")
             y0 = box[1] if isinstance(box, (list, tuple)) and len(box) == 4 else None
 
+            # Malformed geometry must not prevent text-only structure analysis.
+            is_top_of_page_candidate = (
+                isinstance(y0, (int, float))
+                and not isinstance(y0, bool)
+                and y0 <= 0.45
+                and len(text) <= 120
+            )
+
             # Selection rules for candidates
             is_semantic_hint = len(text) <= 120 and bool(_SEMANTIC_SECTION_HINT.match(text))
-            is_top_of_page_candidate = y0 is not None and y0 <= 0.45 and len(text) <= 120
             is_candidate = (
                 is_existing_heading
                 or is_existing_chapter
@@ -202,17 +229,9 @@ def extract_structure_candidates(
                 elif is_early_page and p_idx <= 2:
                     role = "early_page_start"
 
-                previous_text = ""
-                next_text = ""
-                if role != "body":
-                    for neighbor in reversed(paragraphs[:p_idx]):
-                        previous_text = " ".join(str(neighbor.get("text", "")).split()).strip()
-                        if previous_text:
-                            break
-                    for neighbor in paragraphs[p_idx + 1:]:
-                        next_text = " ".join(str(neighbor.get("text", "")).split()).strip()
-                        if next_text:
-                            break
+                key = (page_number, p_idx)
+                previous_text = previous_context.get(key, "") if role != "body" else ""
+                next_text = next_context.get(key, "") if role != "body" else ""
                 candidates.append({
                     "page_number": page_number,
                     "paragraph_index": p_idx,
@@ -223,9 +242,12 @@ def extract_structure_candidates(
                 })
 
     if len(candidates) > max_candidates:
-        # Keep all chapter starts and headings, sample others evenly
-        essential = [c for c in candidates if c["role"] != "body"]
-        remaining = [c for c in candidates if c["role"] == "body"]
+        # Reserve the essential quota for actual headings. Top-of-page and
+        # early-page snippets remain eligible for sampling so later chapters
+        # and backmatter headings are not crowded out.
+        essential_roles = {"chapter_start", "heading", "semantic_section_hint"}
+        essential = [c for c in candidates if c["role"] in essential_roles]
+        remaining = [c for c in candidates if c["role"] not in essential_roles]
         allowed_remaining = max_candidates - len(essential)
         if allowed_remaining > 0 and remaining:
             step = max(1, len(remaining) // allowed_remaining)

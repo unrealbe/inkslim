@@ -245,6 +245,7 @@ def build_document_model(
     # Walk all pages in order and distribute paragraphs into chapters.
     document_chapters: list[DocumentChapter] = []
     current_chapter: DocumentChapter | None = None
+    current_chapter_is_fallback = False
 
     excluded_pages = {
         page for page in structure_analysis.get("excluded_pages", [])
@@ -272,13 +273,14 @@ def build_document_model(
                 # Publisher material before the first real story heading is
                 # retained, but kept out of the story chapter itself.
                 if (
-                    chapter_kind == "story"
+                    chapter_kind in {"story", "prologue"}
+                    and current_chapter_is_fallback
                     and current_chapter is not None
                     and current_chapter.paragraphs
-                    and len(document_chapters) == 1
                 ):
                     current_chapter.title = "Front matter"
                 current_chapter = DocumentChapter(title=chapter_title)
+                current_chapter_is_fallback = False
                 document_chapters.append(current_chapter)
                 # The chapter heading text itself is used as the chapter title,
                 # so we do not also emit it as a body paragraph.
@@ -301,6 +303,7 @@ def build_document_model(
             # If no chapter has been started yet, create a fallback.
             if current_chapter is None:
                 current_chapter = DocumentChapter(title=title)
+                current_chapter_is_fallback = True
                 document_chapters.append(current_chapter)
 
             current_chapter.paragraphs.append(block)

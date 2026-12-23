@@ -718,17 +718,25 @@ def test_apply_gemini_structure_refinement_keeps_semantic_section_kinds():
 
 def test_semantic_backmatter_headings_are_candidates_even_on_later_pages():
     stitched_pages = {
+        31: [{"paragraph_index": 0, "text": "The final story paragraph."}],
         32: [
             {"paragraph_index": 0, "text": "The last paragraph of the story."},
             {"paragraph_index": 1, "text": "Some additional layout text."},
-            {"paragraph_index": 2, "text": "An Extract from Leviathan",
+            {"paragraph_index": 2, "text": "Another layout paragraph."},
+            {"paragraph_index": 3, "text": "An Extract from Leviathan",
              "bbox": [0.1, 0.62, 0.9, 0.68]},
+            {"paragraph_index": 4, "text": "The tacticarium had been carved ..."},
         ],
     }
     candidates = extract_structure_candidates(
-        stitched_pages, {"chapters": [], "excluded_pages": []}, {32: []}, 35
+        stitched_pages, {"chapters": [], "excluded_pages": []}, {31: [], 32: []}, 35
     )
-    assert any(item["text"] == "An Extract from Leviathan" for item in candidates)
+    excerpt = next(item for item in candidates if item["text"] == "An Extract from Leviathan")
+    assert excerpt["page_number"] == 32
+    assert excerpt["paragraph_index"] == 3
+    assert excerpt["context_before"] == "Another layout paragraph."
+    assert excerpt["context_after"] == "The tacticarium had been carved ..."
+
 
 
 def test_apply_gemini_structure_refinement_sanitizes_unknown_or_malformed_kind():
@@ -761,3 +769,60 @@ def test_semantic_hint_does_not_promote_long_body_paragraphs():
         35,
     )
     assert all(item["paragraph_index"] != 4 for item in candidates)
+
+
+
+def test_semantic_heading_context_crosses_page_boundaries():
+    candidates = extract_structure_candidates(
+        {
+            8: [{"paragraph_index": 0, "text": "The final paragraph before the page turn."}],
+            9: [
+                {"paragraph_index": 0, "text": "ABOUT THE AUTHOR"},
+                {"paragraph_index": 1, "text": "The author biography starts here."},
+            ],
+        },
+        {"chapters": [], "excluded_pages": []},
+        {8: [], 9: [{"paragraph_index": 0, "kind": "display_heading"}]},
+        20,
+    )
+    heading = next(item for item in candidates if item["text"] == "ABOUT THE AUTHOR")
+    assert heading["context_before"] == "The final paragraph before the page turn."
+    assert heading["context_after"] == "The author biography starts here."
+
+
+def test_malformed_bounding_box_does_not_break_candidate_extraction():
+    candidates = extract_structure_candidates(
+        {
+            32: [
+                {"paragraph_index": 0, "text": "Story paragraph one."},
+                {"paragraph_index": 1, "text": "Story paragraph two."},
+                {"paragraph_index": 2, "text": "Story paragraph three."},
+                {"paragraph_index": 3, "text": "Some paragraph with malformed geometry.",
+                 "bbox": [0.1, "not-a-number", 0.9, 0.8]},
+            ],
+        },
+        {"chapters": [], "excluded_pages": []},
+        {32: []},
+        35,
+    )
+    assert all(item["paragraph_index"] != 3 for item in candidates)
+
+
+def test_candidate_sampling_reserves_slots_for_actual_headings():
+    paragraphs = [
+        {"paragraph_index": 0, "text": "Chapter 7", "bbox": [0.1, 0.1, 0.9, 0.15]},
+    ] + [
+        {"paragraph_index": index, "text": f"Short top paragraph {index}.",
+         "bbox": [0.1, 0.1, 0.9, 0.15]}
+        for index in range(1, 20)
+    ]
+    candidates = extract_structure_candidates(
+        {30: paragraphs},
+        {"chapters": [{"page_number": 30, "paragraph_index": 0, "title": "Chapter 7"}],
+         "excluded_pages": []},
+        {30: [{"paragraph_index": 0, "text": "Chapter 7", "chapter_start": True}]},
+        35,
+        max_candidates=3,
+    )
+    assert len(candidates) == 3
+    assert any(item["role"] == "chapter_start" for item in candidates)

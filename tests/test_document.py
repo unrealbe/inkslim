@@ -617,6 +617,15 @@ def test_ai_semantic_sections_split_frontmatter_story_bio_and_excerpt():
     assert [paragraph.text for paragraph in doc.chapters[3].paragraphs] == [
         "The tacticarium had been carved into the rock.",
     ]
+    assert [
+        (paragraph.source_page, paragraph.paragraph_index)
+        for chapter in doc.chapters for paragraph in chapter.paragraphs
+    ] == [
+        (1, 0), (1, 1),
+        (1, 3), (1, 4),
+        (2, 1),
+        (2, 3),
+    ]
 
 
 def test_story_boundary_without_frontmatter_does_not_create_empty_chapter():
@@ -642,3 +651,26 @@ def test_structure_analysis_checkpoint_accepts_schema_v4(tmp_path):
     analysis = {"schema_version": 4, "total_pages": 1, "chapters": []}
     workspace.save_structure_analysis(analysis)
     assert workspace.load_structure_analysis() == analysis
+
+
+
+def test_prologue_before_story_keeps_its_navigation_title():
+    doc = build_document_model(
+        {
+            1: [_para(0, "PROLOGUE"), _para(1, "The old story begins.")],
+            2: [_para(0, "THE MAIN STORY"), _para(1, "The main story begins.")],
+        },
+        {"chapters": [
+            {"page_number": 1, "paragraph_index": 0, "title": "Prologue", "kind": "prologue"},
+            {"page_number": 2, "paragraph_index": 0, "title": "The Main Story", "kind": "story"},
+        ]},
+        {
+            1: [{"paragraph_index": 0, "text": "PROLOGUE",
+                 "kind": "chapter_heading", "chapter_start": True}],
+            2: [{"paragraph_index": 0, "text": "THE MAIN STORY",
+                 "kind": "chapter_heading", "chapter_start": True}],
+        },
+        total_pages=2,
+        title="The Main Story",
+    )
+    assert [chapter.title for chapter in doc.chapters] == ["Prologue", "The Main Story"]
