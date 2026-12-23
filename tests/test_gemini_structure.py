@@ -826,3 +826,28 @@ def test_candidate_sampling_reserves_slots_for_actual_headings():
     )
     assert len(candidates) == 3
     assert any(item["role"] == "chapter_start" for item in candidates)
+
+
+def test_candidate_sampling_preserves_annotated_headings_before_semantic_hints():
+    paragraphs = [
+        {"paragraph_index": index, "text": "About the Author"}
+        for index in range(5)
+    ] + [
+        {"paragraph_index": 5, "text": "Chapter 9", "bbox": [0.1, 0.1, 0.9, 0.15]}
+    ]
+    candidates = extract_structure_candidates(
+        {30: paragraphs},
+        {
+            "chapters": [{"page_number": 30, "paragraph_index": 5, "title": "Chapter 9"}],
+            "excluded_pages": [],
+        },
+        {30: [{"paragraph_index": 5, "text": "Chapter 9", "chapter_start": True}]},
+        35,
+        max_candidates=3,
+    )
+    assert len(candidates) == 3
+    assert any(
+        item["page_number"] == 30 and item["paragraph_index"] == 5
+        and item["role"] == "chapter_start"
+        for item in candidates
+    )
