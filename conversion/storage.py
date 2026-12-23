@@ -526,7 +526,7 @@ class JobWorkspace:
         return self.output_dir / "structure-analysis.json"
 
     def save_structure_analysis(self, analysis: dict[str, Any]) -> Path:
-        if analysis.get("schema_version") not in {1, 2, 3, 4}:
+        if analysis.get("schema_version") not in {1, 2, 3, 4, 5}:
             raise ValueError("Unsupported structure analysis schema version")
         self._atomic_json(self.structure_analysis_path, analysis)
         return self.structure_analysis_path
