@@ -410,10 +410,10 @@ def _is_contents_page(page_paragraphs: list[dict[str, Any]]) -> bool:
         return False
 
     toc_entry = re.compile(
-        r"(?:\\.{2,}|…{1,}|\\s{2,})\\s*(?:[ivxlcdm]+|\\d{1,4})$",
+        r"(?:\.{2,}|…{1,})\s*(?:[ivxlcdm]+|\d{1,4})$",
         re.IGNORECASE,
     )
-    numbered_page_entry = re.compile(r"^.{3,100}\\s+[ivxlcdm]{1,6}$|^.{3,100}\\s+\\d{1,4}$", re.IGNORECASE)
+    numbered_page_entry = re.compile(r"^.{3,100}\s+[ivxlcdm]{1,6}$|^.{3,100}\s+\d{1,4}$", re.IGNORECASE)
     matching_entries = sum(
         bool(toc_entry.search(text) or numbered_page_entry.match(text))
         for text in texts
