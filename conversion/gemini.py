@@ -395,6 +395,32 @@ def query_gemini_structure(
     return extract_gemini_json_payload(response)
 
 
+def _is_contents_page(page_paragraphs: list[dict[str, Any]]) -> bool:
+    """Detect a page that is structurally a table of contents, not a chapter page.
+
+    Require several independent TOC-like entries; a single dotted line or
+    numbered heading is not enough to classify a page as contents.
+    """
+    texts = [
+        " ".join(str(paragraph.get("text", "")).split()).strip()
+        for paragraph in page_paragraphs
+    ]
+    texts = [text for text in texts if text]
+    if len(texts) < 3:
+        return False
+
+    toc_entry = re.compile(
+        r"(?:\\.{2,}|…{1,}|\\s{2,})\\s*(?:[ivxlcdm]+|\\d{1,4})$",
+        re.IGNORECASE,
+    )
+    numbered_page_entry = re.compile(r"^.{3,100}\\s+[ivxlcdm]{1,6}$|^.{3,100}\\s+\\d{1,4}$", re.IGNORECASE)
+    matching_entries = sum(
+        bool(toc_entry.search(text) or numbered_page_entry.match(text))
+        for text in texts
+    )
+    return matching_entries >= 3 and matching_entries / len(texts) >= 0.5
+
+
 def apply_gemini_structure_refinement(
     stitched_pages: dict[int, list[dict[str, Any]]],
     structure_analysis: dict[str, Any],
@@ -436,6 +462,12 @@ def apply_gemini_structure_refinement(
                 continue
 
             if not isinstance(title, str) or not title.strip():
+                continue
+
+            # Gemini can mistake a contents-page entry for the real section.
+            # Reject boundaries on pages with multiple independent TOC-style
+            # entries; do not reject matching titles elsewhere in the body.
+            if _is_contents_page(page_paragraphs):
                 continue
 
             clean_title = " ".join(title.split()).strip()
