@@ -1103,3 +1103,16 @@ def test_contents_page_detection_accepts_numbered_entries_with_contents_heading(
     ]
 
     assert _is_contents_page(numbered_contents)
+
+
+def test_contents_page_detection_accepts_roman_page_numbers_with_contents_heading():
+    from conversion.gemini import _is_contents_page
+
+    numbered_contents = [
+        {"paragraph_index": 0, "text": "TABLE OF CONTENTS"},
+        {"paragraph_index": 1, "text": "Introduction iii"},
+        {"paragraph_index": 2, "text": "The First Part xii"},
+        {"paragraph_index": 3, "text": "The Second Part xxviii"},
+    ]
+
+    assert _is_contents_page(numbered_contents)
