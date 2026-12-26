@@ -439,6 +439,8 @@ def _is_contents_page(page_paragraphs: list[dict[str, Any]]) -> bool:
     )
     matching_entries = sum(bool(numbered_page_entry.match(text)) for text in texts)
     return matching_entries >= 3 and matching_entries / len(texts) >= 0.5
+
+
 def apply_gemini_structure_refinement(
     stitched_pages: dict[int, list[dict[str, Any]]],
     structure_analysis: dict[str, Any],
