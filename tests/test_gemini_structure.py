@@ -1069,3 +1069,37 @@ def test_gemini_refinement_does_not_require_a_contents_page():
         total_pages=2,
     )
     assert len(structure["chapters"]) == 2
+
+
+
+def test_contents_page_detection_does_not_misclassify_equations_or_roman_words():
+    from conversion.gemini import _is_contents_page
+
+    chapter_with_equations = [
+        {"paragraph_index": 0, "text": "Chapter 1"},
+        {"paragraph_index": 1, "text": "Solve the following equations."},
+        {"paragraph_index": 2, "text": "x = 1"},
+        {"paragraph_index": 3, "text": "y = 2"},
+        {"paragraph_index": 4, "text": "z = 3"},
+    ]
+    ordinary_prose_with_roman_suffixes = [
+        {"paragraph_index": 0, "text": "The results did"},
+        {"paragraph_index": 1, "text": "The treatment was mild"},
+        {"paragraph_index": 2, "text": "The author said"},
+    ]
+
+    assert not _is_contents_page(chapter_with_equations)
+    assert not _is_contents_page(ordinary_prose_with_roman_suffixes)
+
+
+def test_contents_page_detection_accepts_numbered_entries_with_contents_heading():
+    from conversion.gemini import _is_contents_page
+
+    numbered_contents = [
+        {"paragraph_index": 0, "text": "CONTENTS"},
+        {"paragraph_index": 1, "text": "Introduction 1"},
+        {"paragraph_index": 2, "text": "The First Part 12"},
+        {"paragraph_index": 3, "text": "The Second Part 28"},
+    ]
+
+    assert _is_contents_page(numbered_contents)
