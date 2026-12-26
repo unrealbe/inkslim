@@ -434,7 +434,7 @@ def _is_contents_page(page_paragraphs: list[dict[str, Any]]) -> bool:
         r"(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})"
     )
     numbered_page_entry = re.compile(
-        rf"^.{3,100}\s+(?:{roman_page}|\d{{1,4}})$",
+        rf"^.{{3,100}}\s+(?:{roman_page}|\d{{1,4}})$",
         re.IGNORECASE,
     )
     matching_entries = sum(bool(numbered_page_entry.match(text)) for text in texts)
