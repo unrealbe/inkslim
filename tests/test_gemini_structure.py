@@ -1007,3 +1007,112 @@ def test_candidate_sampling_preserves_annotated_headings_before_semantic_hints()
         and item["role"] == "chapter_start"
         for item in candidates
     )
+
+
+def test_gemini_refinement_rejects_multiple_toc_entries_but_keeps_body_chapter():
+    from conversion.gemini import _is_contents_page
+
+    toc_page = [
+        {"paragraph_index": 0, "text": "CONTENTS"},
+        {"paragraph_index": 1, "text": "Part 1: The Reasons We're Doomed .... 1"},
+        {"paragraph_index": 2, "text": "Part 2: Our Supernatural Beings .... 27"},
+        {"paragraph_index": 3, "text": "Part 3: This Great Sick Country .... 83"},
+        {"paragraph_index": 4, "text": "Part 4: The Rest of the World .... 141"},
+    ]
+    body_page = [
+        {"paragraph_index": 0, "text": "Part 1: The Reasons We're Doomed"},
+        {"paragraph_index": 1, "text": "The first paragraph of the actual chapter."},
+        {"paragraph_index": 2, "text": "A second paragraph of narrative."},
+    ]
+    assert _is_contents_page(toc_page)
+    assert not _is_contents_page(body_page)
+
+    stitched = {1: toc_page, 12: body_page}
+    structure, _ = apply_gemini_structure_refinement(
+        stitched,
+        {"chapters": [], "excluded_pages": [], "heading_count": 0},
+        {1: [], 12: []},
+        {"confidence": 0.98, "chapters": [
+            {"page_number": 1, "paragraph_index": 1,
+             "title": "Part 1: The Reasons We're Doomed", "kind": "chapter"},
+            {"page_number": 12, "paragraph_index": 0,
+             "title": "Part 1: The Reasons We're Doomed", "kind": "chapter"},
+        ]},
+        total_pages=12,
+    )
+    assert [(item["page_number"], item["paragraph_index"])
+            for item in structure["chapters"]] == [(12, 0)]
+
+
+def test_gemini_refinement_does_not_require_a_contents_page():
+    stitched = {
+        1: [
+            {"paragraph_index": 0, "text": "A short introduction."},
+            {"paragraph_index": 1, "text": "Chapter 1: The Beginning"},
+            {"paragraph_index": 2, "text": "The story starts here."},
+        ],
+        2: [
+            {"paragraph_index": 0, "text": "Chapter 2: The Journey"},
+            {"paragraph_index": 1, "text": "The journey continues."},
+        ],
+    }
+    structure, _ = apply_gemini_structure_refinement(
+        stitched,
+        {"chapters": [], "excluded_pages": [], "heading_count": 0},
+        {1: [], 2: []},
+        {"confidence": 0.95, "chapters": [
+            {"page_number": 1, "paragraph_index": 1,
+             "title": "Chapter 1: The Beginning", "kind": "chapter"},
+            {"page_number": 2, "paragraph_index": 0,
+             "title": "Chapter 2: The Journey", "kind": "chapter"},
+        ]},
+        total_pages=2,
+    )
+    assert len(structure["chapters"]) == 2
+
+
+
+def test_contents_page_detection_does_not_misclassify_equations_or_roman_words():
+    from conversion.gemini import _is_contents_page
+
+    chapter_with_equations = [
+        {"paragraph_index": 0, "text": "Chapter 1"},
+        {"paragraph_index": 1, "text": "Solve the following equations."},
+        {"paragraph_index": 2, "text": "x = 1"},
+        {"paragraph_index": 3, "text": "y = 2"},
+        {"paragraph_index": 4, "text": "z = 3"},
+    ]
+    ordinary_prose_with_roman_suffixes = [
+        {"paragraph_index": 0, "text": "The results did"},
+        {"paragraph_index": 1, "text": "The treatment was mild"},
+        {"paragraph_index": 2, "text": "The author said"},
+    ]
+
+    assert not _is_contents_page(chapter_with_equations)
+    assert not _is_contents_page(ordinary_prose_with_roman_suffixes)
+
+
+def test_contents_page_detection_accepts_numbered_entries_with_contents_heading():
+    from conversion.gemini import _is_contents_page
+
+    numbered_contents = [
+        {"paragraph_index": 0, "text": "CONTENTS"},
+        {"paragraph_index": 1, "text": "Introduction 1"},
+        {"paragraph_index": 2, "text": "The First Part 12"},
+        {"paragraph_index": 3, "text": "The Second Part 28"},
+    ]
+
+    assert _is_contents_page(numbered_contents)
+
+
+def test_contents_page_detection_accepts_roman_page_numbers_with_contents_heading():
+    from conversion.gemini import _is_contents_page
+
+    numbered_contents = [
+        {"paragraph_index": 0, "text": "TABLE OF CONTENTS"},
+        {"paragraph_index": 1, "text": "Introduction iii"},
+        {"paragraph_index": 2, "text": "The First Part xii"},
+        {"paragraph_index": 3, "text": "The Second Part xxviii"},
+    ]
+
+    assert _is_contents_page(numbered_contents)

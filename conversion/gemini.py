@@ -395,6 +395,52 @@ def query_gemini_structure(
     return extract_gemini_json_payload(response)
 
 
+def _is_contents_page(page_paragraphs: list[dict[str, Any]]) -> bool:
+    """Detect clear table-of-contents pages without matching ordinary body text.
+
+    Dot leaders followed by a page number are strong TOC evidence. Suffix-only
+    page numbers are ambiguous (for example, equations such as x = 1), so
+    they are accepted only when the page also has an explicit contents heading.
+    """
+    texts = [
+        " ".join(str(paragraph.get("text", "")).split()).strip()
+        for paragraph in page_paragraphs
+    ]
+    texts = [text for text in texts if text]
+    if len(texts) < 3:
+        return False
+
+    contents_heading = re.compile(
+        r"^(?:table of )?contents$|^in this book$",
+        re.IGNORECASE,
+    )
+    has_contents_heading = any(contents_heading.match(text) for text in texts)
+
+    dot_leader_entry = re.compile(
+        r"(?:\.{2,}|…{1,})\s*(?:[ivxlcdm]+|\d{1,4})$",
+        re.IGNORECASE,
+    )
+    dot_leader_count = sum(bool(dot_leader_entry.search(text)) for text in texts)
+    if dot_leader_count >= 2 and dot_leader_count / len(texts) >= 0.4:
+        return True
+
+    if not has_contents_heading:
+        return False
+
+    # Canonical Roman numerals only; a loose [ivxlcdm]+ suffix also matches
+    # ordinary words such as "did" and "mild".
+    roman_page = (
+        r"M{0,4}(?:CM|CD|D?C{0,3})"
+        r"(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})"
+    )
+    numbered_page_entry = re.compile(
+        rf"^.{{3,100}}\s+(?:{roman_page}|\d{{1,4}})$",
+        re.IGNORECASE,
+    )
+    matching_entries = sum(bool(numbered_page_entry.match(text)) for text in texts)
+    return matching_entries >= 3 and matching_entries / len(texts) >= 0.5
+
+
 def apply_gemini_structure_refinement(
     stitched_pages: dict[int, list[dict[str, Any]]],
     structure_analysis: dict[str, Any],
@@ -436,6 +482,12 @@ def apply_gemini_structure_refinement(
                 continue
 
             if not isinstance(title, str) or not title.strip():
+                continue
+
+            # Gemini can mistake a contents-page entry for the real section.
+            # Reject boundaries on pages with multiple independent TOC-style
+            # entries; do not reject matching titles elsewhere in the body.
+            if _is_contents_page(page_paragraphs):
                 continue
 
             clean_title = " ".join(title.split()).strip()
