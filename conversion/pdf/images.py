@@ -129,7 +129,11 @@ def _extract_supported_image(image, prefix: Path) -> tuple[Path, str, int, int]:
     _remove_candidates(prefix)
     bitmap = image.get_bitmap(render=True)
     try:
-        rendered = bitmap.to_pil().copy()
+        bitmap_image = bitmap.to_pil()
+        try:
+            rendered = bitmap_image.copy()
+        finally:
+            bitmap_image.close()
     finally:
         # PdfBitmap in the supported pypdfium2 5.x runtime is explicitly
         # closeable but is not a context manager.
