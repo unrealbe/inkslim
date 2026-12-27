@@ -48,8 +48,19 @@ def test_extract_page_images_preserves_png_jpeg_and_normalized_position(tmp_path
     assert len(result.images) == 2
     assert result.detected_count == 2
     assert {image.media_type for image in result.images} == {"image/png", "image/jpeg"}
+    assert not any(warning.startswith("IMAGE_EXTRACTION_FAILED") for warning in result.warnings)
     assert all(0 < image.coverage < 1 for image in result.images)
-    assert all((workspace.root / image.source_path).is_file() for image in result.images)
+    # Verify the extractor produced real, decodable image assets, not merely
+    # checkpoint entries or empty files.
+    for extracted_image in result.images:
+        asset = workspace.root / extracted_image.source_path
+        assert asset.is_file()
+        assert asset.stat().st_size > 0
+        with Image.open(asset) as decoded:
+            decoded.verify()
+        with Image.open(asset) as decoded:
+            assert decoded.size == (extracted_image.width, extracted_image.height)
+            assert decoded.format.lower() in {"png", "jpeg"}
     assert result.images[0].bbox[0] == pytest.approx(72 / 612, abs=0.02)
     assert result.images[0].bbox[1] == pytest.approx((792 - 480) / 792, abs=0.02)
 
