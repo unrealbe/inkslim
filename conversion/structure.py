@@ -241,6 +241,7 @@ def _weighted_body_font_size(records: list[dict[str, Any]]) -> float | None:
             return size
     return weighted[-1][0]
 
+
 def _classify(
     paragraph: dict[str, Any], *, suppressed: list[bool] | None = None,
     typography: list[dict[str, Any]] | None = None,
