@@ -50,6 +50,28 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                     or x0 >= x1 or y0 >= y1 or font_size <= 0
                 ):
                     continue
+                # PDFium reports the font's nominal size. Include the text
+                # object and enclosing Form XObject transforms so visual size
+                # comparisons reflect the rendered page appearance.
+                effective_scale = 1.0
+                try:
+                    matrix = obj.get_matrix()
+                    scale_x = math.hypot(matrix.a, matrix.b)
+                    scale_y = math.hypot(matrix.c, matrix.d)
+                    container = getattr(obj, "container", None)
+                    while container is not None:
+                        parent_matrix = container.get_matrix()
+                        scale_x *= math.hypot(parent_matrix.a, parent_matrix.b)
+                        scale_y *= math.hypot(parent_matrix.c, parent_matrix.d)
+                        container = getattr(container, "container", None)
+                    candidate_scale = math.sqrt(scale_x * scale_y)
+                    if math.isfinite(candidate_scale) and candidate_scale > 0:
+                        effective_scale = candidate_scale
+                except (AttributeError, TypeError, ValueError, OverflowError):
+                    # Older/unsupported page-object wrappers retain nominal
+                    # font size rather than losing all typography metadata.
+                    pass
+                font_size *= effective_scale
                 font = obj.get_font()
                 font_name = str(font.get_base_name() or "") if font is not None else ""
                 try:
