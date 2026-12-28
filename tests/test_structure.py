@@ -321,3 +321,120 @@ def test_larger_regular_title_case_heading_needs_no_background_or_bold():
     assert annotations[1][0]["text"] == title["text"]
     assert annotations[1][0]["kind"] == "styled_heading"
     assert annotations[1][0]["chapter_start"] is False
+
+
+
+def test_fragmented_visual_heading_runs_are_combined_without_mixing_styles():
+    title = paragraph(
+        1, "Why Lonny Can't Read and Doesn't Give a Flip",
+        bbox=(0.1, 0.20, 0.9, 0.25),
+    )
+    body_text = "The ordinary body text remains regular and readable."
+    body = paragraph(2, body_text, bbox=(0.1, 0.32, 0.9, 0.38))
+    title_text = title["text"]
+    width = 0.8 / 4
+    typography = [
+        {
+            "text": title_text[index * 11:(index + 1) * 11],
+            "bbox": [0.1 + index * width, 0.20, 0.1 + (index + 1) * width, 0.25],
+            "font_size": 18, "font_weight": 700, "bold": True, "italic": True,
+        }
+        for index in range(4)
+    ] + [{
+        "text": body_text, "bbox": [0.1, 0.32, 0.9, 0.38],
+        "font_size": 10, "font_weight": 400, "bold": False, "italic": False,
+    }]
+
+    analysis, annotations = detect_document_structure(
+        {1: [title, body]}, total_pages=1, typography_by_page={1: typography}
+    )
+
+    assert analysis["heading_count"] == 1
+    assert annotations[1][0]["kind"] == "styled_heading"
+
+
+def test_visual_heading_does_not_combine_size_and_bold_from_different_runs():
+    title = paragraph(
+        1, "A Quiet Place Beyond the River",
+        bbox=(0.1, 0.20, 0.9, 0.26),
+    )
+    typography = [
+        {
+            "text": title["text"], "bbox": [0.1, 0.20, 0.55, 0.26],
+            "font_size": 11.5, "font_weight": 400, "bold": False, "italic": False,
+        },
+        {
+            "text": "separate emphasized fragment",
+            "bbox": [0.45, 0.20, 0.9, 0.26],
+            "font_size": 10, "font_weight": 700, "bold": True, "italic": False,
+        },
+        {
+            "text": "Ordinary body paragraph with enough characters.",
+            "bbox": [0.1, 0.4, 0.9, 0.46],
+            "font_size": 10, "font_weight": 400, "bold": False, "italic": False,
+        },
+    ]
+
+    analysis, annotations = detect_document_structure(
+        {1: [title]}, total_pages=1, typography_by_page={1: typography}
+    )
+
+    assert analysis["heading_count"] == 0
+    assert annotations[1] == []
+
+
+def test_large_italic_sentence_case_text_is_not_promoted_to_heading():
+    sentence = paragraph(
+        1, "this italic sentence continues as ordinary body text",
+        bbox=(0.1, 0.20, 0.9, 0.26),
+    )
+    typography = [
+        {
+            "text": sentence["text"], "bbox": sentence["bbox"],
+            "font_size": 18, "font_weight": 400, "bold": False, "italic": True,
+        },
+        {
+            "text": "Ordinary body text remains at the regular size.",
+            "bbox": [0.1, 0.4, 0.9, 0.46],
+            "font_size": 10, "font_weight": 400, "bold": False, "italic": False,
+        },
+    ]
+
+    analysis, annotations = detect_document_structure(
+        {1: [sentence]}, total_pages=1, typography_by_page={1: typography}
+    )
+
+    assert analysis["heading_count"] == 0
+    assert annotations[1] == []
+
+
+def test_split_heading_objects_do_not_outvote_body_text_for_baseline():
+    title = paragraph(
+        1, "A Quiet Place Beyond the River At Dawn",
+        bbox=(0.1, 0.20, 0.9, 0.26),
+    )
+    body_text = "This ordinary body paragraph is a little longer than a title."
+    body = paragraph(2, body_text, bbox=(0.1, 0.4, 0.9, 0.46))
+    typography = [
+        {
+            "text": "A Quiet Place Beyond",
+            "bbox": [0.1, 0.20, 0.5, 0.26],
+            "font_size": 18, "font_weight": 700, "bold": True, "italic": False,
+        },
+        {
+            "text": "the River At Dawn",
+            "bbox": [0.5, 0.20, 0.9, 0.26],
+            "font_size": 18, "font_weight": 700, "bold": True, "italic": False,
+        },
+        {
+            "text": body_text, "bbox": [0.1, 0.4, 0.9, 0.46],
+            "font_size": 10, "font_weight": 400, "bold": False, "italic": False,
+        },
+    ]
+
+    analysis, annotations = detect_document_structure(
+        {1: [title, body]}, total_pages=1, typography_by_page={1: typography}
+    )
+
+    assert analysis["heading_count"] == 1
+    assert annotations[1][0]["kind"] == "styled_heading"
