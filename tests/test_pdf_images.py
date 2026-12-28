@@ -175,3 +175,35 @@ def test_extract_page_typography_accounts_for_pdf_text_scaling(tmp_path):
 
     heading = next(item for item in records if item["text"] == "A Scaled Visual Heading")
     assert heading["font_size"] == pytest.approx(18, abs=0.5)
+
+
+
+def test_extract_page_typography_transforms_nested_form_bounds(tmp_path):
+    pdf_path = tmp_path / "nested-form-typography.pdf"
+    page = canvas.Canvas(str(pdf_path), pagesize=letter)
+    page.beginForm("heading-form", 0, 0, 200, 100)
+    page.setFont("Times-Bold", 10)
+    page.drawString(10, 20, "Nested Scaled Heading")
+    page.endForm()
+    page.saveState()
+    page.translate(72, 500)
+    page.scale(1.8, 1.8)
+    page.doForm("heading-form")
+    page.restoreState()
+    page.showPage()
+    page.save()
+
+    with pdfium.PdfDocument(str(pdf_path)) as document:
+        pdf_page = document[0]
+        try:
+            records = extract_page_typography(pdf_page)
+        finally:
+            pdf_page.close()
+
+    heading = next(item for item in records if item["text"] == "Nested Scaled Heading")
+    assert heading["font_size"] == pytest.approx(18, abs=0.5)
+    # The child object's local x coordinate must include the enclosing
+    # translated/scaled Form XObject transform.
+    assert heading["bbox"][0] == pytest.approx(
+        (72 + 10.16 * 1.8) / 612, abs=0.02
+    )
