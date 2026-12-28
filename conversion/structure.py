@@ -127,17 +127,16 @@ def _unreliable_ocr(paragraph: dict[str, Any]) -> bool:
 
 def _visual_typography(
     paragraph: dict[str, Any], records: list[dict[str, Any]]
-) -> dict[str, Any] | None:
-    """Summarize text-object styles that substantially overlap this paragraph."""
+) -> list[dict[str, Any]]:
+    """Return compatible styles whose combined text runs cover the paragraph."""
     paragraph_box = _bbox(paragraph)
     if paragraph_box is None or not records:
-        return None
+        return []
     px0, py0, px1, py1 = paragraph_box
-    matches = []
+    paragraph_area = max(0.000001, (px1 - px0) * (py1 - py0))
+    groups: dict[tuple[float, bool, bool], list[tuple[float, float, float, float]]] = {}
     for record in records:
         box = record.get("bbox")
-        if not isinstance(box, (list, tuple)) or len(box) != 4:
-            continue
         try:
             x0, y0, x1, y1 = (float(value) for value in box)
             size = float(record.get("font_size"))
@@ -146,25 +145,99 @@ def _visual_typography(
             continue
         if not all(math.isfinite(value) for value in (x0, y0, x1, y1, size)):
             continue
-        intersection = max(0.0, min(px1, x1) - max(px0, x0)) * max(
-            0.0, min(py1, y1) - max(py0, y0)
+        if x0 >= x1 or y0 >= y1 or size <= 0:
+            continue
+        clipped = (
+            max(px0, x0), max(py0, y0), min(px1, x1), min(py1, y1)
         )
-        paragraph_area = max(0.000001, (px1 - px0) * (py1 - py0))
-        if intersection / paragraph_area >= 0.35 and size > 0:
-            matches.append({
-                "font_size": size,
-                "font_weight": weight,
-                "bold": bool(record.get("bold")) or weight >= 600,
-                "italic": bool(record.get("italic")),
-            })
-    if not matches:
-        return None
-    return {
-        "font_size": max(item["font_size"] for item in matches),
-        "bold": any(item["bold"] for item in matches),
-        "italic": any(item["italic"] for item in matches),
-    }
+        if clipped[0] >= clipped[2] or clipped[1] >= clipped[3]:
+            continue
+        bold = bool(record.get("bold")) or weight >= 600
+        italic = bool(record.get("italic"))
+        # Group only near-identical sizes with the same emphasis. This allows
+        # fragmented headings while preventing a large regular run and a
+        # separate bold body run from manufacturing a style neither has.
+        key = (round(size, 1), bold, italic)
+        groups.setdefault(key, []).append(clipped)
 
+    def union_area(rectangles: list[tuple[float, float, float, float]]) -> float:
+        xs = sorted({edge for rect in rectangles for edge in (rect[0], rect[2])})
+        area = 0.0
+        for left, right in zip(xs, xs[1:]):
+            if right <= left:
+                continue
+            intervals = sorted(
+                (rect[1], rect[3]) for rect in rectangles
+                if rect[0] < right and rect[2] > left
+            )
+            covered_y = 0.0
+            if intervals:
+                current_start, current_end = intervals[0]
+                for y0, y1 in intervals[1:]:
+                    if y0 <= current_end:
+                        current_end = max(current_end, y1)
+                    else:
+                        covered_y += current_end - current_start
+                        current_start, current_end = y0, y1
+                covered_y += current_end - current_start
+            area += (right - left) * covered_y
+        return area
+
+    styles = []
+    for (size, bold, italic), rectangles in groups.items():
+        coverage = union_area(rectangles) / paragraph_area
+        if coverage >= 0.35:
+            styles.append({
+                "font_size": size,
+                "bold": bold,
+                "italic": italic,
+                "coverage": min(1.0, coverage),
+            })
+    return styles
+
+
+def _is_title_case_heading(text: str) -> bool:
+    """Accept title case with common lowercase connectors, not sentence case."""
+    connector_words = {
+        "a", "an", "and", "as", "at", "but", "by", "for", "from", "in",
+        "into", "nor", "of", "on", "or", "over", "per", "the", "to", "up",
+        "via", "vs", "with",
+    }
+    words = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’][A-Za-zÀ-ÖØ-öø-ÿ]+)?", text)
+    if len(words) < 3:
+        return False
+    for index, word in enumerate(words):
+        if index > 0 and word.casefold() in connector_words:
+            continue
+        first_letter = next((char for char in word if char.isalpha()), "")
+        if not first_letter or not first_letter.isupper():
+            return False
+    return True
+
+
+def _weighted_median_font_size(records: list[dict[str, Any]]) -> float | None:
+    """Estimate body size by character contribution, not PDF object count."""
+    weighted: list[tuple[float, int]] = []
+    for record in records:
+        try:
+            size = float(record.get("font_size"))
+            if not math.isfinite(size) or size <= 0:
+                continue
+            text = " ".join(str(record.get("text", "")).split()).strip()
+            weight = max(1, len(text))
+        except (AttributeError, TypeError, ValueError):
+            continue
+        weighted.append((size, weight))
+    if not weighted:
+        return None
+    weighted.sort(key=lambda item: item[0])
+    midpoint = (sum(weight for _, weight in weighted) - 1) / 2
+    cumulative = 0
+    for size, weight in weighted:
+        cumulative += weight
+        if cumulative > midpoint:
+            return size
+    return weighted[-1][0]
 
 def _classify(
     paragraph: dict[str, Any], *, suppressed: list[bool] | None = None,
