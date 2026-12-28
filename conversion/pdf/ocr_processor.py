@@ -63,6 +63,31 @@ def _ocr_cache_matches_threshold(cache: dict, current_threshold: float) -> bool:
     )
 
 
+def _extract_document_typography(document, total_pages: int, store, job_id: str):
+    """Extract per-page typography while honoring worker cancellation boundaries."""
+    typography_by_page = {}
+    for page_index in range(total_pages):
+        page_number = page_index + 1
+        if store.is_cancel_requested(job_id):
+            raise JobCancelled(
+                f"Cancellation requested before typography page {page_number}"
+            )
+        page = document[page_index]
+        try:
+            typography_by_page[page_number] = extract_page_typography(page)
+        except Exception as exc:
+            # Typography is an enhancement only. A malformed text object must
+            # never prevent an otherwise valid conversion.
+            logger.warning(
+                "Could not extract PDF typography for page %s of job %s: %s",
+                page_number, job_id, exc,
+            )
+            typography_by_page[page_number] = []
+        finally:
+            page.close()
+    return typography_by_page
+
+
 class PdfOcrJobProcessor:
     """OCR only pages explicitly classified OCR_REQUIRED; persist each result."""
 
@@ -418,26 +443,9 @@ class PdfOcrJobProcessor:
                     # Gemini structure suggestions are derived from the structure
                     # and annotations. Never reuse them when either is rebuilt.
                     workspace.invalidate_structure_derived_outputs()
-                    typography_by_page = {}
-                    for page_index in range(total_pages):
-                        page_number = page_index + 1
-                        if store.is_cancel_requested(job.id):
-                            raise JobCancelled(
-                                f"Cancellation requested before typography page {page_number}"
-                            )
-                        page = document[page_index]
-                        try:
-                            typography_by_page[page_number] = extract_page_typography(page)
-                        except Exception as exc:
-                            # Typography is an enhancement only. A malformed text
-                            # object must never prevent an otherwise valid conversion.
-                            logger.warning(
-                                "Could not extract PDF typography for page %s of job %s: %s",
-                                page_number, job.id, exc,
-                            )
-                            typography_by_page[page_number] = []
-                        finally:
-                            page.close()
+                    typography_by_page = _extract_document_typography(
+                        document, total_pages, store, job.id
+                    )
                     structure, page_annotations = detect_document_structure(
                         stitched_pages, total_pages=total_pages,
                         typography_by_page=typography_by_page,
