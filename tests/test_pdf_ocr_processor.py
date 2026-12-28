@@ -352,7 +352,6 @@ def test_old_marginalia_checkpoint_rebuilds_cleaned_and_derived_outputs(tmp_path
 
 
 def test_typography_extraction_honors_cancellation_between_pages(monkeypatch):
-    from conversion import pdf
     from conversion.pdf import ocr_processor
     from conversion.worker import JobCancelled
 
