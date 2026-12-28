@@ -48,7 +48,73 @@ def test_extract_page_images_preserves_png_jpeg_and_normalized_position(tmp_path
     assert len(result.images) == 2
     assert result.detected_count == 2
     assert {image.media_type for image in result.images} == {"image/png", "image/jpeg"}
+    assert not any(warning.startswith("IMAGE_EXTRACTION_FAILED") for warning in result.warnings)
     assert all(0 < image.coverage < 1 for image in result.images)
-    assert all((workspace.root / image.source_path).is_file() for image in result.images)
+    # Verify the extractor produced real, decodable image assets, not merely
+    # checkpoint entries or empty files.
+    for extracted_image in result.images:
+        asset = workspace.root / extracted_image.source_path
+        assert asset.is_file()
+        assert asset.stat().st_size > 0
+        with Image.open(asset) as decoded:
+            decoded.verify()
+        with Image.open(asset) as decoded:
+            assert decoded.size == (extracted_image.width, extracted_image.height)
+            assert decoded.format.lower() in {"png", "jpeg"}
     assert result.images[0].bbox[0] == pytest.approx(72 / 612, abs=0.02)
     assert result.images[0].bbox[1] == pytest.approx((792 - 480) / 792, abs=0.02)
+
+
+def test_extract_page_images_closes_non_context_manager_pdfium_bitmap(tmp_path):
+    class FakeBitmap:
+        def __init__(self):
+            self.closed = False
+
+        def to_pil(self):
+            return Image.new("RGB", (24, 16), "purple")
+
+        def close(self):
+            self.closed = True
+
+    class FakeImageObject:
+        def __init__(self):
+            self.bitmap = FakeBitmap()
+
+        def get_px_size(self):
+            return 24, 16
+
+        def get_bounds(self):
+            return 72, 300, 96, 316
+
+        def extract(self, path, fb_format="png"):
+            # Simulate a PDF image format that PDFium cannot export directly,
+            # forcing the rendered-bitmap fallback.
+            return None
+
+        def get_bitmap(self, render=True):
+            return self.bitmap
+
+    class FakePage:
+        def __init__(self, image):
+            self.image = image
+
+        def get_objects(self, filter=None, max_depth=15):
+            return [self.image]
+
+        def get_bbox(self):
+            return 0, 0, 612, 792
+
+    workspace = JobWorkspace(tmp_path / "workspace")
+    workspace.create()
+    image_object = FakeImageObject()
+
+    result = extract_page_images(FakePage(image_object), 1, workspace)
+
+    assert result.detected_count == 1
+    assert len(result.images) == 1
+    extracted = workspace.root / result.images[0].source_path
+    assert extracted.is_file()
+    with Image.open(extracted) as rendered:
+        assert rendered.size == (24, 16)
+        assert rendered.getpixel((0, 0)) == (128, 0, 128)
+    assert image_object.bitmap.closed

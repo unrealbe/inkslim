@@ -127,12 +127,23 @@ def _extract_supported_image(image, prefix: Path) -> tuple[Path, str, int, int]:
 
     # PDFium rendering applies masks/transforms for formats we do not package directly.
     _remove_candidates(prefix)
-    with image.get_bitmap(render=True) as bitmap:
-        rendered = bitmap.to_pil().copy()
+    bitmap = image.get_bitmap(render=True)
+    try:
+        bitmap_image = bitmap.to_pil()
+        try:
+            rendered = bitmap_image.copy()
+        finally:
+            bitmap_image.close()
+    finally:
+        # PdfBitmap in the supported pypdfium2 5.x runtime is explicitly
+        # closeable but is not a context manager.
+        bitmap.close()
     asset = prefix.with_suffix(".png")
-    rendered.save(asset, format="PNG", optimize=True)
-    width, height = rendered.size
-    rendered.close()
+    try:
+        rendered.save(asset, format="PNG", optimize=True)
+        width, height = rendered.size
+    finally:
+        rendered.close()
     return asset, "image/png", width, height
 
 
