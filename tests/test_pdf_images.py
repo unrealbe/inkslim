@@ -152,3 +152,26 @@ def test_extract_page_typography_reads_bold_italic_heading_from_real_pdf(tmp_pat
     assert body_record["font_size"] == pytest.approx(10)
     assert body_record["bold"] is False
     assert body_record["italic"] is False
+
+
+
+def test_extract_page_typography_accounts_for_pdf_text_scaling(tmp_path):
+    pdf_path = tmp_path / "scaled-typography.pdf"
+    page = canvas.Canvas(str(pdf_path), pagesize=letter)
+    page.saveState()
+    page.scale(1.8, 1.8)
+    page.setFont("Times-Bold", 10)
+    page.drawString(40, 300, "A Scaled Visual Heading")
+    page.restoreState()
+    page.showPage()
+    page.save()
+
+    with pdfium.PdfDocument(str(pdf_path)) as document:
+        pdf_page = document[0]
+        try:
+            records = extract_page_typography(pdf_page)
+        finally:
+            pdf_page.close()
+
+    heading = next(item for item in records if item["text"] == "A Scaled Visual Heading")
+    assert heading["font_size"] == pytest.approx(18, abs=0.5)
