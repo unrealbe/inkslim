@@ -56,14 +56,12 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                 effective_scale = 1.0
                 try:
                     matrix = obj.get_matrix()
-                    scale_x = math.hypot(matrix.a, matrix.b)
-                    scale_y = math.hypot(matrix.c, matrix.d)
                     container = getattr(obj, "container", None)
                     while container is not None:
-                        parent_matrix = container.get_matrix()
-                        scale_x *= math.hypot(parent_matrix.a, parent_matrix.b)
-                        scale_y *= math.hypot(parent_matrix.c, parent_matrix.d)
+                        matrix = matrix.multiply(container.get_matrix())
                         container = getattr(container, "container", None)
+                    scale_x = math.hypot(matrix.a, matrix.b)
+                    scale_y = math.hypot(matrix.c, matrix.d)
                     candidate_scale = math.sqrt(scale_x * scale_y)
                     if math.isfinite(candidate_scale) and candidate_scale > 0:
                         effective_scale = candidate_scale
