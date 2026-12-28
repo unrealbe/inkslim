@@ -258,7 +258,7 @@ def _classify(
         return None
 
     shape_only = False
-    visual = _visual_typography(paragraph, typography or [])
+    visual_styles = _visual_typography(paragraph, typography or [])
     if _CHAPTER.fullmatch(normalized):
         kind, confidence, reason, chapter_start = (
             "chapter_heading", 0.98, "explicit_multilingual_chapter_label", True
@@ -288,16 +288,25 @@ def _classify(
                 # for standalone geometry and conservative text-length limits.
                 if (
                     paragraph.get("source") != "native"
-                    or visual is None
+                    or not visual_styles
                     or median_font_size is None
-                    or not 3 <= len(words) <= 12
+                    or not 3 <= len(words) <= 10
+                    or not _is_title_case_heading(clean)
                 ):
                     return None
-                relative_size = visual["font_size"] / max(0.1, median_font_size)
-                strongly_emphasized = (
-                    relative_size >= 1.28
-                    or (visual["bold"] and relative_size >= 1.12)
-                    or (visual["italic"] and visual["bold"] and relative_size >= 1.05)
+                # Evaluate each compatible style independently. Do not combine
+                # the size from one run with bold/italic from another.
+                strongly_emphasized = any(
+                    (style["font_size"] / max(0.1, median_font_size) >= 1.28)
+                    or (
+                        style["bold"]
+                        and style["font_size"] / max(0.1, median_font_size) >= 1.12
+                    )
+                    or (
+                        style["italic"] and style["bold"]
+                        and style["font_size"] / max(0.1, median_font_size) >= 1.05
+                    )
+                    for style in visual_styles
                 )
                 if not strongly_emphasized:
                     return None
@@ -356,18 +365,9 @@ def detect_document_structure(
             continue
         page_annotations = []
         page_typography = (typography_by_page or {}).get(page_number, [])
-        sizes = []
-        for record in page_typography:
-            try:
-                size = float(record.get("font_size"))
-                if math.isfinite(size) and size > 0:
-                    sizes.append(size)
-            except (AttributeError, TypeError, ValueError):
-                continue
-        # The lower median is deliberately conservative on sparse pages:
-        # with one heading and one body object, the ordinary body size is the
-        # baseline rather than the larger heading size.
-        median_font_size = sorted(sizes)[(len(sizes) - 1) // 2] if sizes else None
+        # Weight by text contribution so splitting one heading into several
+        # PDF objects does not move the page's ordinary body-size baseline.
+        median_font_size = _weighted_median_font_size(page_typography)
         for paragraph in page_paragraphs:
             suppression = []
             annotation = _classify(
