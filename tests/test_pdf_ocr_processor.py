@@ -348,3 +348,49 @@ def test_old_marginalia_checkpoint_rebuilds_cleaned_and_derived_outputs(tmp_path
     assert cleaned[0]["text"] == "Dit is herkende tekst"
     assert stitched is not None
     assert "STALE CLEANED TEXT" not in str(stitched)
+
+
+
+def test_typography_extraction_honors_cancellation_between_pages(monkeypatch):
+    from conversion import pdf
+    from conversion.pdf import ocr_processor
+    from conversion.worker import JobCancelled
+
+    class FakePage:
+        def __init__(self, number):
+            self.number = number
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class FakeDocument:
+        def __init__(self):
+            self.pages = [FakePage(1), FakePage(2)]
+
+        def __getitem__(self, index):
+            return self.pages[index]
+
+    class CancellingStore:
+        def __init__(self):
+            self.checks = 0
+
+        def is_cancel_requested(self, _job_id):
+            self.checks += 1
+            return self.checks == 2
+
+    document = FakeDocument()
+    extracted = []
+    monkeypatch.setattr(
+        ocr_processor, "extract_page_typography",
+        lambda page: extracted.append(page.number) or [],
+    )
+
+    with pytest.raises(JobCancelled, match="typography page 2"):
+        ocr_processor._extract_document_typography(
+            document, 2, CancellingStore(), "job-123",
+        )
+
+    assert extracted == [1]
+    assert document.pages[0].closed is True
+    assert document.pages[1].closed is False
