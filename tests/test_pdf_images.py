@@ -125,9 +125,8 @@ def test_extract_page_images_closes_non_context_manager_pdfium_bitmap(tmp_path):
 def test_extract_page_typography_reads_bold_italic_heading_from_real_pdf(tmp_path):
     pdf_path = tmp_path / "typography.pdf"
     page = canvas.Canvas(str(pdf_path), pagesize=letter)
+    # No colored or black background: typography alone must remain detectable.
     page.setFillColorRGB(0, 0, 0)
-    page.rect(60, 650, 492, 52, fill=1, stroke=0)
-    page.setFillColorRGB(1, 1, 1)
     page.setFont("Times-BoldItalic", 18)
     heading = "Why Lonny Can't Read and Doesn't Give a Flip"
     page.drawString(72, 668, heading)
@@ -146,10 +145,10 @@ def test_extract_page_typography_reads_bold_italic_heading_from_real_pdf(tmp_pat
 
     heading_record = next(item for item in records if item["text"] == heading)
     assert heading_record["font_size"] == pytest.approx(18)
-    assert heading_record["font_weight"] >= 600
+    assert heading_record["bold"] is True
     assert heading_record["italic"] is True
     assert heading_record["bbox"][0] == pytest.approx(72 / 612, abs=0.02)
     body_record = next(item for item in records if "ordinary body text" in item["text"])
     assert body_record["font_size"] == pytest.approx(10)
-    assert body_record["font_weight"] < 600
+    assert body_record["bold"] is False
     assert body_record["italic"] is False
