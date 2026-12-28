@@ -9,6 +9,7 @@ from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 
 from conversion.pdf.images import PageImage, PageImages, extract_page_images
+from conversion.pdf.typography import extract_page_typography
 from conversion.storage import JobWorkspace
 
 
@@ -118,3 +119,37 @@ def test_extract_page_images_closes_non_context_manager_pdfium_bitmap(tmp_path):
         assert rendered.size == (24, 16)
         assert rendered.getpixel((0, 0)) == (128, 0, 128)
     assert image_object.bitmap.closed
+
+
+
+def test_extract_page_typography_reads_bold_italic_heading_from_real_pdf(tmp_path):
+    pdf_path = tmp_path / "typography.pdf"
+    page = canvas.Canvas(str(pdf_path), pagesize=letter)
+    page.setFillColorRGB(0, 0, 0)
+    page.rect(60, 650, 492, 52, fill=1, stroke=0)
+    page.setFillColorRGB(1, 1, 1)
+    page.setFont("Times-BoldItalic", 18)
+    heading = "Why Lonny Can't Read and Doesn't Give a Flip"
+    page.drawString(72, 668, heading)
+    page.setFillColorRGB(0, 0, 0)
+    page.setFont("Times-Roman", 10)
+    page.drawString(72, 620, "The ordinary body text remains regular.")
+    page.showPage()
+    page.save()
+
+    with pdfium.PdfDocument(str(pdf_path)) as document:
+        pdf_page = document[0]
+        try:
+            records = extract_page_typography(pdf_page)
+        finally:
+            pdf_page.close()
+
+    heading_record = next(item for item in records if item["text"] == heading)
+    assert heading_record["font_size"] == pytest.approx(18)
+    assert heading_record["font_weight"] >= 600
+    assert heading_record["italic"] is True
+    assert heading_record["bbox"][0] == pytest.approx(72 / 612, abs=0.02)
+    body_record = next(item for item in records if "ordinary body text" in item["text"])
+    assert body_record["font_size"] == pytest.approx(10)
+    assert body_record["font_weight"] < 600
+    assert body_record["italic"] is False
