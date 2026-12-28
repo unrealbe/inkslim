@@ -251,7 +251,7 @@ def test_visually_emphasized_standalone_title_case_text_becomes_display_heading(
     )
     assert analysis["heading_count"] == 1
     assert annotations[1][0]["text"] == title["text"]
-    assert annotations[1][0]["kind"] == "display_heading"
+    assert annotations[1][0]["kind"] == "styled_heading"
     assert annotations[1][0]["chapter_start"] is False
     assert annotations[1][0]["reason"] == "visually_emphasized_standalone_text"
 
