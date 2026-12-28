@@ -296,3 +296,28 @@ def test_visual_heading_detection_does_not_promote_ocr_text():
     )
     assert analysis["heading_count"] == 0
     assert annotations[1] == []
+
+
+def test_larger_regular_title_case_heading_needs_no_background_or_bold():
+    title = paragraph(
+        1, "A Quiet Place Beyond the River",
+        bbox=(0.18, 0.20, 0.82, 0.26),
+    )
+    body = paragraph(
+        2, "The ordinary story continues in the following paragraph.",
+        bbox=(0.1, 0.34, 0.9, 0.40),
+    )
+    typography = [
+        {"bbox": [0.18, 0.20, 0.82, 0.26], "font_size": 18,
+         "font_weight": 400, "bold": False, "italic": False},
+        {"bbox": [0.1, 0.34, 0.9, 0.40], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": False},
+    ]
+    analysis, annotations = detect_document_structure(
+        {1: [title, body]}, total_pages=1,
+        typography_by_page={1: typography},
+    )
+    assert analysis["heading_count"] == 1
+    assert annotations[1][0]["text"] == title["text"]
+    assert annotations[1][0]["kind"] == "styled_heading"
+    assert annotations[1][0]["chapter_start"] is False
