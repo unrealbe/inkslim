@@ -34,6 +34,7 @@ from ..epub.generator import generate_job_epub
 from .analyzer import PdfAnalysisError, open_pdf_document
 from .models import PageDecision
 from .renderer import PDFRenderLimits, RenderPlanError, render_pdf_page
+from .typography import extract_page_typography
 
 logger = logging.getLogger(__name__)
 
@@ -417,8 +418,25 @@ class PdfOcrJobProcessor:
                     # Gemini structure suggestions are derived from the structure
                     # and annotations. Never reuse them when either is rebuilt.
                     workspace.invalidate_structure_derived_outputs()
+                    typography_by_page = {}
+                    for page_index in range(total_pages):
+                        page_number = page_index + 1
+                        page = document[page_index]
+                        try:
+                            typography_by_page[page_number] = extract_page_typography(page)
+                        except Exception as exc:
+                            # Typography is an enhancement only. A malformed text
+                            # object must never prevent an otherwise valid conversion.
+                            logger.warning(
+                                "Could not extract PDF typography for page %s of job %s: %s",
+                                page_number, job.id, exc,
+                            )
+                            typography_by_page[page_number] = []
+                        finally:
+                            page.close()
                     structure, page_annotations = detect_document_structure(
-                        stitched_pages, total_pages=total_pages
+                        stitched_pages, total_pages=total_pages,
+                        typography_by_page=typography_by_page,
                     )
                     if self.gemini_api_key:
                         cached_ai = workspace.load_ai_structure_analysis()
