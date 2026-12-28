@@ -1,8 +1,8 @@
 """Conservative document structure detection from cleaned paragraphs.
 
-Only explicit chapter labels, unambiguous numbered headings and short
-standalone all-caps headings are annotated. Source paragraph text is never
-rewritten; the annotations are persisted separately.
+Explicit chapter labels, unambiguous numbered headings, standalone all-caps
+labels and conservatively detected visual display headings are annotated.
+Source paragraph text is never rewritten; the annotations are persisted separately.
 """
 from __future__ import annotations
 
