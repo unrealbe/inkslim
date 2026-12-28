@@ -57,6 +57,12 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                 except (AttributeError, TypeError, ValueError):
                     weight = 400
                 normalized_name = font_name.casefold()
+                # PDFium may report weight 0 (unknown) for embedded/base-14
+                # fonts. Font naming is a useful independent fallback.
+                bold = weight >= 600 or any(
+                    token in normalized_name
+                    for token in ("bold", "demi", "semibold", "black", "heavy")
+                )
                 records.append({
                     "text": text,
                     "bbox": [
@@ -67,6 +73,7 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                     ],
                     "font_size": font_size,
                     "font_weight": weight,
+                    "bold": bold,
                     "font_name": font_name,
                     "italic": any(token in normalized_name for token in ("italic", "oblique", "kursiv")),
                 })
