@@ -93,7 +93,7 @@ def test_contents_page_is_excluded_and_cannot_create_false_chapters():
 
     analysis, annotations = detect_document_structure(pages, total_pages=35)
 
-    assert analysis["schema_version"] == 5
+    assert analysis["schema_version"] == 6
     assert analysis["page_roles"] == {"1": "contents"}
     assert analysis["excluded_pages"] == [1]
     assert analysis["exclusion_reasons"]["1"] == "contents_heading_and_page_numbered_entries"
@@ -227,4 +227,72 @@ def test_invalid_paragraph_index_is_not_counted_as_suppressed_heading():
         {1: [ocr_paragraph(-1, "4 x Pa > a xoeI zm", 40.0)]}, total_pages=1
     )
     assert analysis["suppressed_low_confidence_headings"] == 0
+    assert annotations[1] == []
+
+
+
+def test_visually_emphasized_standalone_title_case_text_becomes_display_heading():
+    title = paragraph(
+        1, "Why Lonny Can't Read and Doesn't Give a Flip",
+        bbox=(0.12, 0.20, 0.88, 0.25),
+    )
+    body = paragraph(
+        2, "The ordinary story continues in the following paragraph.",
+        bbox=(0.1, 0.32, 0.9, 0.38),
+    )
+    typography = [
+        {"bbox": [0.12, 0.20, 0.88, 0.25], "font_size": 18,
+         "font_weight": 700, "italic": True},
+        {"bbox": [0.1, 0.32, 0.9, 0.38], "font_size": 10,
+         "font_weight": 400, "italic": False},
+    ]
+    analysis, annotations = detect_document_structure(
+        {1: [title, body]}, total_pages=1, typography_by_page={1: typography}
+    )
+    assert analysis["heading_count"] == 1
+    assert annotations[1][0]["text"] == title["text"]
+    assert annotations[1][0]["kind"] == "display_heading"
+    assert annotations[1][0]["chapter_start"] is False
+    assert annotations[1][0]["reason"] == "visually_emphasized_standalone_text"
+
+
+def test_italic_running_text_and_unstyled_title_case_are_not_visual_headings():
+    running = paragraph(
+        1, "This italic sentence continues as ordinary body text",
+        bbox=(0.1, 0.2, 0.9, 0.26),
+    )
+    plain_title = paragraph(
+        2, "A Quiet Place Beyond the River",
+        bbox=(0.1, 0.4, 0.9, 0.46),
+    )
+    typography = [
+        {"bbox": [0.1, 0.2, 0.9, 0.26], "font_size": 10,
+         "font_weight": 400, "italic": True},
+        {"bbox": [0.1, 0.4, 0.9, 0.46], "font_size": 10,
+         "font_weight": 400, "italic": False},
+    ]
+    analysis, annotations = detect_document_structure(
+        {1: [running, plain_title]}, total_pages=1,
+        typography_by_page={1: typography},
+    )
+    assert analysis["heading_count"] == 0
+    assert annotations[1] == []
+
+
+def test_visual_heading_detection_does_not_promote_ocr_text():
+    candidate = ocr_paragraph(
+        1, "Why Lonny Can't Read and Doesn't Give a Flip", 99.0,
+        bbox=(0.12, 0.20, 0.88, 0.25),
+    )
+    typography = [{
+        "bbox": [0.12, 0.20, 0.88, 0.25], "font_size": 18,
+        "font_weight": 700, "italic": True,
+    }, {
+        "bbox": [0.1, 0.1, 0.9, 0.8], "font_size": 10,
+        "font_weight": 400, "italic": False,
+    }]
+    analysis, annotations = detect_document_structure(
+        {1: [candidate]}, total_pages=1, typography_by_page={1: typography}
+    )
+    assert analysis["heading_count"] == 0
     assert annotations[1] == []
