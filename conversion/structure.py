@@ -215,8 +215,8 @@ def _is_title_case_heading(text: str) -> bool:
     return True
 
 
-def _weighted_median_font_size(records: list[dict[str, Any]]) -> float | None:
-    """Estimate body size by character contribution, not PDF object count."""
+def _weighted_body_font_size(records: list[dict[str, Any]]) -> float | None:
+    """Estimate body size from the lower weighted distribution of text sizes."""
     weighted: list[tuple[float, int]] = []
     for record in records:
         try:
@@ -231,11 +231,13 @@ def _weighted_median_font_size(records: list[dict[str, Any]]) -> float | None:
     if not weighted:
         return None
     weighted.sort(key=lambda item: item[0])
-    midpoint = (sum(weight for _, weight in weighted) - 1) / 2
+    # A lower 40th-percentile baseline is robust when a short page contains
+    # one long display heading and only one body-text object.
+    threshold = sum(weight for _, weight in weighted) * 0.40
     cumulative = 0
     for size, weight in weighted:
         cumulative += weight
-        if cumulative > midpoint:
+        if cumulative >= threshold:
             return size
     return weighted[-1][0]
 
@@ -367,7 +369,7 @@ def detect_document_structure(
         page_typography = (typography_by_page or {}).get(page_number, [])
         # Weight by text contribution so splitting one heading into several
         # PDF objects does not move the page's ordinary body-size baseline.
-        median_font_size = _weighted_median_font_size(page_typography)
+        median_font_size = _weighted_body_font_size(page_typography)
         for paragraph in page_paragraphs:
             suppression = []
             annotation = _classify(
