@@ -154,13 +154,14 @@ def _visual_typography(
             matches.append({
                 "font_size": size,
                 "font_weight": weight,
+                "bold": bool(record.get("bold")) or weight >= 600,
                 "italic": bool(record.get("italic")),
             })
     if not matches:
         return None
     return {
         "font_size": max(item["font_size"] for item in matches),
-        "bold": any(item["font_weight"] >= 600 for item in matches),
+        "bold": any(item["bold"] for item in matches),
         "italic": any(item["italic"] for item in matches),
     }
 
@@ -290,7 +291,10 @@ def detect_document_structure(
                     sizes.append(size)
             except (AttributeError, TypeError, ValueError):
                 continue
-        median_font_size = sorted(sizes)[len(sizes) // 2] if sizes else None
+        # The lower median is deliberately conservative on sparse pages:
+        # with one heading and one body object, the ordinary body size is the
+        # baseline rather than the larger heading size.
+        median_font_size = sorted(sizes)[(len(sizes) - 1) // 2] if sizes else None
         for paragraph in page_paragraphs:
             suppression = []
             annotation = _classify(
