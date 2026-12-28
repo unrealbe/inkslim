@@ -54,11 +54,17 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                 # object and enclosing Form XObject transforms so visual size
                 # comparisons reflect the rendered page appearance.
                 effective_scale = 1.0
+                container_transform = None
                 try:
                     matrix = obj.get_matrix()
                     container = getattr(obj, "container", None)
                     while container is not None:
-                        matrix = matrix.multiply(container.get_matrix())
+                        parent_matrix = container.get_matrix()
+                        matrix = matrix.multiply(parent_matrix)
+                        container_transform = (
+                            parent_matrix if container_transform is None
+                            else container_transform.multiply(parent_matrix)
+                        )
                         container = getattr(container, "container", None)
                     scale_x = math.hypot(matrix.a, matrix.b)
                     scale_y = math.hypot(matrix.c, matrix.d)
@@ -68,7 +74,12 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                 except (AttributeError, TypeError, ValueError, OverflowError):
                     # Older/unsupported page-object wrappers retain nominal
                     # font size rather than losing all typography metadata.
-                    pass
+                    container_transform = None
+                if container_transform is not None:
+                    # Form children expose bounds in their parent form's
+                    # coordinates; map those bounds through all ancestors to
+                    # page coordinates before matching reconstructed text.
+                    x0, y0, x1, y1 = container_transform.on_rect(x0, y0, x1, y1)
                 font_size *= effective_scale
                 font = obj.get_font()
                 font_name = str(font.get_base_name() or "") if font is not None else ""
