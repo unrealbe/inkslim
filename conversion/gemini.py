@@ -200,6 +200,11 @@ def extract_structure_candidates(
                 continue
 
             annot = existing_headings.get((page_number, p_idx))
+            # Styled display headings are deliberately inline-only. Keep them
+            # available as neighboring context, but never offer them as
+            # navigation candidates to Gemini.
+            if annot and annot.get("kind") == "styled_heading":
+                continue
             is_existing_chapter = bool(annot and annot.get("chapter_start"))
             is_existing_heading = bool(annot)
 
@@ -252,18 +257,9 @@ def extract_structure_candidates(
                 })
 
     if len(candidates) > max_candidates:
-        # Preserve every heading already identified by deterministic analysis.
-        # Semantic text hints are useful but lower priority, followed by
-        # top-of-page and early-page snippets.
-        annotated_headings = [
-            c for c in candidates if c["role"] in {"chapter_start", "heading"}
-        ]
-        semantic_hints = [c for c in candidates if c["role"] == "semantic_section_hint"]
-        remaining = [
-            c for c in candidates
-            if c["role"] not in {"chapter_start", "heading", "semantic_section_hint"}
-        ]
-
+        # Apply the cap to the final outbound set, including deterministic
+        # headings. Even a document with thousands of annotated headings must
+        # not bypass the request-size contract.
         def sample_evenly(items: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
             if limit <= 0:
                 return []
@@ -274,15 +270,22 @@ def extract_structure_candidates(
             step = (len(items) - 1) / (limit - 1)
             return [items[round(index * step)] for index in range(limit)]
 
-        semantic_hints = sample_evenly(
-            semantic_hints, max(0, max_candidates - len(annotated_headings))
-        )
-        remaining_slots = max(
-            0, max_candidates - len(annotated_headings) - len(semantic_hints)
-        )
+        annotated = [
+            c for c in candidates if c["role"] in {"chapter_start", "heading"}
+        ]
+        semantic = [c for c in candidates if c["role"] == "semantic_section_hint"]
+        remaining = [
+            c for c in candidates
+            if c["role"] not in {"chapter_start", "heading", "semantic_section_hint"}
+        ]
+        selected_annotated = sample_evenly(annotated, max_candidates)
+        slots = max(0, max_candidates - len(selected_annotated))
+        selected_semantic = sample_evenly(semantic, slots)
+        slots = max(0, max_candidates - len(selected_annotated) - len(selected_semantic))
+        selected_remaining = sample_evenly(remaining, slots)
         candidates = sorted(
-            annotated_headings + semantic_hints + sample_evenly(remaining, remaining_slots),
-            key=lambda x: (x["page_number"], x["paragraph_index"]),
+            selected_annotated + selected_semantic + selected_remaining,
+            key=lambda item: (item["page_number"], item["paragraph_index"]),
         )
 
     return candidates
@@ -482,6 +485,16 @@ def apply_gemini_structure_refinement(
                 continue
 
             if not isinstance(title, str) or not title.strip():
+                continue
+
+            existing_annotation = next(
+                (
+                    annotation for annotation in page_annotations.get(page, [])
+                    if annotation.get("paragraph_index") == p_idx
+                ),
+                None,
+            )
+            if existing_annotation and existing_annotation.get("kind") == "styled_heading":
                 continue
 
             # Gemini can mistake a contents-page entry for the real section.
