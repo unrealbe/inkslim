@@ -421,6 +421,10 @@ class PdfOcrJobProcessor:
                     typography_by_page = {}
                     for page_index in range(total_pages):
                         page_number = page_index + 1
+                        if store.is_cancel_requested(job.id):
+                            raise JobCancelled(
+                                f"Cancellation requested before typography page {page_number}"
+                            )
                         page = document[page_index]
                         try:
                             typography_by_page[page_number] = extract_page_typography(page)
