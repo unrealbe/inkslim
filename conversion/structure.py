@@ -228,7 +228,7 @@ def _classify(
                 if not strongly_emphasized:
                     return None
                 kind, confidence, reason, chapter_start = (
-                    "display_heading", 0.84,
+                    "styled_heading", 0.84,
                     "visually_emphasized_standalone_text", False
                 )
 
