@@ -1116,3 +1116,75 @@ def test_contents_page_detection_accepts_roman_page_numbers_with_contents_headin
     ]
 
     assert _is_contents_page(numbered_contents)
+
+
+
+def test_styled_headings_are_context_only_not_gemini_candidates():
+    stitched = {
+        1: [
+            {"paragraph_index": 0, "text": "A visually styled inline heading"},
+            {"paragraph_index": 1, "text": "The narrative begins below it."},
+        ],
+    }
+    annotations = {
+        1: [{
+            "paragraph_index": 0, "text": "A visually styled inline heading",
+            "kind": "styled_heading", "chapter_start": False,
+        }],
+    }
+    candidates = extract_structure_candidates(
+        stitched, {"chapters": [], "excluded_pages": []}, annotations, 1,
+    )
+    assert all(item["paragraph_index"] != 0 for item in candidates)
+
+
+def test_gemini_cannot_promote_styled_heading_to_navigation_chapter():
+    stitched = {
+        1: [
+            {"paragraph_index": 0, "text": "Why Lonny Can't Read and Doesn't Give a Flip"},
+            {"paragraph_index": 1, "text": "The story follows below."},
+        ],
+    }
+    annotations = {
+        1: [{
+            "paragraph_index": 0,
+            "text": "Why Lonny Can't Read and Doesn't Give a Flip",
+            "kind": "styled_heading", "chapter_start": False,
+        }],
+    }
+    structure, updated = apply_gemini_structure_refinement(
+        stitched,
+        {"chapters": [], "excluded_pages": [], "heading_count": 1},
+        annotations,
+        {"confidence": 0.99, "chapters": [
+            {"page_number": 1, "paragraph_index": 0,
+             "title": "Why Lonny Can't Read and Doesn't Give a Flip", "kind": "chapter"},
+            {"page_number": 1, "paragraph_index": 1,
+             "title": "The story follows below", "kind": "story"},
+        ]},
+        total_pages=1,
+    )
+
+    assert [(item["paragraph_index"], item["kind"]) for item in structure["chapters"]] == [
+        (1, "story"),
+    ]
+    assert updated[1][0]["kind"] == "styled_heading"
+    assert updated[1][0]["chapter_start"] is False
+
+
+def test_candidate_limit_caps_even_when_annotated_headings_exceed_it():
+    paragraphs = [
+        {"paragraph_index": index, "text": f"HEADING {index}"}
+        for index in range(20)
+    ]
+    annotations = {
+        1: [
+            {"paragraph_index": index, "kind": "display_heading", "chapter_start": False}
+            for index in range(20)
+        ],
+    }
+    candidates = extract_structure_candidates(
+        {1: paragraphs}, {"chapters": [], "excluded_pages": []},
+        annotations, 1, max_candidates=5,
+    )
+    assert len(candidates) == 5
