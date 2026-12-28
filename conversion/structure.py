@@ -6,11 +6,12 @@ rewritten; the annotations are persisted separately.
 """
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from typing import Any
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 # Headings that are recognized only by their shape (a leading number, or short capitals) are
 # accepted from OCR text only when the OCR was reasonably sure about it. Artwork, spines and
 # logos give fragments such as "4 x Pa > a x oe I z m" that otherwise become chapters.
@@ -124,8 +125,50 @@ def _unreliable_ocr(paragraph: dict[str, Any]) -> bool:
     )
 
 
+def _visual_typography(
+    paragraph: dict[str, Any], records: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """Summarize text-object styles that substantially overlap this paragraph."""
+    paragraph_box = _bbox(paragraph)
+    if paragraph_box is None or not records:
+        return None
+    px0, py0, px1, py1 = paragraph_box
+    matches = []
+    for record in records:
+        box = record.get("bbox")
+        if not isinstance(box, (list, tuple)) or len(box) != 4:
+            continue
+        try:
+            x0, y0, x1, y1 = (float(value) for value in box)
+            size = float(record.get("font_size"))
+            weight = int(record.get("font_weight", 400))
+        except (TypeError, ValueError):
+            continue
+        if not all(math.isfinite(value) for value in (x0, y0, x1, y1, size)):
+            continue
+        intersection = max(0.0, min(px1, x1) - max(px0, x0)) * max(
+            0.0, min(py1, y1) - max(py0, y0)
+        )
+        paragraph_area = max(0.000001, (px1 - px0) * (py1 - py0))
+        if intersection / paragraph_area >= 0.35 and size > 0:
+            matches.append({
+                "font_size": size,
+                "font_weight": weight,
+                "italic": bool(record.get("italic")),
+            })
+    if not matches:
+        return None
+    return {
+        "font_size": max(item["font_size"] for item in matches),
+        "bold": any(item["font_weight"] >= 600 for item in matches),
+        "italic": any(item["italic"] for item in matches),
+    }
+
+
 def _classify(
-    paragraph: dict[str, Any], *, suppressed: list[bool] | None = None
+    paragraph: dict[str, Any], *, suppressed: list[bool] | None = None,
+    typography: list[dict[str, Any]] | None = None,
+    median_font_size: float | None = None,
 ) -> dict[str, Any] | None:
     text = paragraph.get("text")
     box = _bbox(paragraph)
@@ -141,6 +184,7 @@ def _classify(
         return None
 
     shape_only = False
+    visual = _visual_typography(paragraph, typography or [])
     if _CHAPTER.fullmatch(normalized):
         kind, confidence, reason, chapter_start = (
             "chapter_heading", 0.98, "explicit_multilingual_chapter_label", True
@@ -161,11 +205,32 @@ def _classify(
             words = clean.split()
             if len(letters) < 4 or len(words) > 10:
                 return None
-            if sum(character.isupper() for character in letters) / len(letters) < 0.85:
-                return None
-            kind, confidence, reason, chapter_start = (
-                "display_heading", 0.78, "short_standalone_all_caps_text", False
-            )
+            if sum(character.isupper() for character in letters) / len(letters) >= 0.85:
+                kind, confidence, reason, chapter_start = (
+                    "display_heading", 0.78, "short_standalone_all_caps_text", False
+                )
+            else:
+                # Visual styling is an additional signal, never a replacement
+                # for standalone geometry and conservative text-length limits.
+                if (
+                    paragraph.get("source") != "native"
+                    or visual is None
+                    or median_font_size is None
+                    or not 3 <= len(words) <= 12
+                ):
+                    return None
+                relative_size = visual["font_size"] / max(0.1, median_font_size)
+                strongly_emphasized = (
+                    relative_size >= 1.28
+                    or (visual["bold"] and relative_size >= 1.12)
+                    or (visual["italic"] and visual["bold"] and relative_size >= 1.05)
+                )
+                if not strongly_emphasized:
+                    return None
+                kind, confidence, reason, chapter_start = (
+                    "display_heading", 0.84,
+                    "visually_emphasized_standalone_text", False
+                )
 
     paragraph_index = paragraph.get("paragraph_index")
     if type(paragraph_index) is not int or paragraph_index < 0:
@@ -187,7 +252,8 @@ def _classify(
 
 
 def detect_document_structure(
-    pages: dict[int, list[dict[str, Any]]], *, total_pages: int
+    pages: dict[int, list[dict[str, Any]]], *, total_pages: int,
+    typography_by_page: dict[int, list[dict[str, Any]]] | None = None,
 ) -> tuple[dict[str, Any], dict[int, list[dict[str, Any]]]]:
     """Return document-level chapter index and separate per-page annotations."""
     if total_pages < 1:
@@ -215,9 +281,22 @@ def detect_document_structure(
             annotations[page_number] = []
             continue
         page_annotations = []
+        page_typography = (typography_by_page or {}).get(page_number, [])
+        sizes = []
+        for record in page_typography:
+            try:
+                size = float(record.get("font_size"))
+                if math.isfinite(size) and size > 0:
+                    sizes.append(size)
+            except (AttributeError, TypeError, ValueError):
+                continue
+        median_font_size = sorted(sizes)[len(sizes) // 2] if sizes else None
         for paragraph in page_paragraphs:
             suppression = []
-            annotation = _classify(paragraph, suppressed=suppression)
+            annotation = _classify(
+                paragraph, suppressed=suppression, typography=page_typography,
+                median_font_size=median_font_size,
+            )
             if annotation is None:
                 suppressed_low_confidence += len(suppression)
                 continue
