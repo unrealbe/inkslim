@@ -251,7 +251,7 @@ def test_visually_emphasized_standalone_title_case_text_becomes_display_heading(
     )
     assert analysis["heading_count"] == 1
     assert annotations[1][0]["text"] == title["text"]
-    assert annotations[1][0]["kind"] == "styled_heading"
+    assert annotations[1][0]["kind"] == "display_heading"
     assert annotations[1][0]["chapter_start"] is False
     assert annotations[1][0]["reason"] == "visually_emphasized_standalone_text"
 
@@ -319,7 +319,7 @@ def test_larger_regular_title_case_heading_needs_no_background_or_bold():
     )
     assert analysis["heading_count"] == 1
     assert annotations[1][0]["text"] == title["text"]
-    assert annotations[1][0]["kind"] == "styled_heading"
+    assert annotations[1][0]["kind"] == "display_heading"
     assert annotations[1][0]["chapter_start"] is False
 
 
@@ -350,7 +350,7 @@ def test_fragmented_visual_heading_runs_are_combined_without_mixing_styles():
     )
 
     assert analysis["heading_count"] == 1
-    assert annotations[1][0]["kind"] == "styled_heading"
+    assert annotations[1][0]["kind"] == "display_heading"
 
 
 def test_visual_heading_does_not_combine_size_and_bold_from_different_runs():
@@ -437,7 +437,7 @@ def test_split_heading_objects_do_not_outvote_body_text_for_baseline():
     )
 
     assert analysis["heading_count"] == 1
-    assert annotations[1][0]["kind"] == "styled_heading"
+    assert annotations[1][0]["kind"] == "display_heading"
 
 
 
@@ -495,3 +495,123 @@ def test_same_size_italic_text_without_vertical_isolation_stays_body_text():
 
     assert analysis["heading_count"] == 0
     assert annotations[1] == []
+
+
+
+@pytest.mark.parametrize("position", ["top", "bottom", "only"])
+def test_same_size_italic_heading_is_isolated_at_page_edges(position):
+    title = paragraph(
+        2, "Why Lonny Can't Read and Doesn't Give a Flip",
+        bbox=(0.12, 0.20, 0.88, 0.25),
+    )
+    surrounding = [title]
+    typography = [{
+        "text": title["text"], "bbox": title["bbox"], "font_size": 10,
+        "font_weight": 400, "bold": False, "italic": True,
+    }]
+    if position == "top":
+        body = paragraph(3, "The following paragraph resumes after the display line.",
+                         (0.1, 0.34, 0.9, 0.40))
+        surrounding.append(body)
+        typography.append({
+            "text": body["text"], "bbox": body["bbox"], "font_size": 10,
+            "font_weight": 400, "bold": False, "italic": False,
+        })
+    elif position == "bottom":
+        body = paragraph(1, "The preceding paragraph ends before the display line.",
+                         (0.1, 0.06, 0.9, 0.12))
+        surrounding.insert(0, body)
+        typography.insert(0, {
+            "text": body["text"], "bbox": body["bbox"], "font_size": 10,
+            "font_weight": 400, "bold": False, "italic": False,
+        })
+
+    analysis, annotations = detect_document_structure(
+        {1: surrounding}, total_pages=1, typography_by_page={1: typography},
+    )
+    assert analysis["heading_count"] == 1
+    assert any(item["kind"] == "styled_heading" for item in annotations[1])
+
+
+@pytest.mark.parametrize("heading", [
+    "De geschiedenis van het oude huis",
+    "De Tuin van de Herinnering",
+    "Final Thoughts",
+    "Łódź In The Winter",
+    "Čapek And The Robots",
+])
+def test_visual_headings_accept_sentence_case_short_and_accented_titles(heading):
+    title = paragraph(1, heading, bbox=(0.12, 0.20, 0.88, 0.25))
+    body = paragraph(2, "The ordinary story continues in the following paragraph.",
+                     (0.1, 0.34, 0.9, 0.40))
+    typography = [
+        {"text": heading, "bbox": title["bbox"], "font_size": 18,
+         "font_weight": 700, "bold": True, "italic": False},
+        {"text": body["text"], "bbox": body["bbox"], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": False},
+    ]
+    analysis, annotations = detect_document_structure(
+        {1: [title, body]}, total_pages=1, typography_by_page={1: typography},
+    )
+    assert analysis["heading_count"] == 1
+    assert annotations[1][0]["text"] == heading
+
+
+def test_document_wide_baseline_prevents_footnote_heavy_page_false_positive():
+    body_paragraphs = [
+        paragraph(index, "Ordinary body paragraph with enough characters to establish the normal font size.",
+                  (0.1, 0.05 + index * 0.035, 0.9, 0.075 + index * 0.035))
+        for index in range(1, 15)
+    ]
+    footnote_page = [
+        paragraph(1, "Maria Lopez and John Smith", (0.1, 0.20, 0.9, 0.25)),
+        paragraph(2, "Small footnote text with many characters " * 3, (0.1, 0.30, 0.9, 0.38)),
+    ]
+    typography = {
+        1: [
+            {"text": item["text"], "bbox": item["bbox"], "font_size": 10,
+             "font_weight": 400, "bold": False, "italic": False}
+            for item in body_paragraphs
+        ],
+        2: [
+            {"text": footnote_page[0]["text"], "bbox": footnote_page[0]["bbox"],
+             "font_size": 11, "font_weight": 400, "bold": False, "italic": False},
+            {"text": footnote_page[1]["text"], "bbox": footnote_page[1]["bbox"],
+             "font_size": 8, "font_weight": 400, "bold": False, "italic": False},
+        ],
+    }
+    analysis, annotations = detect_document_structure(
+        {1: body_paragraphs, 2: footnote_page}, total_pages=2,
+        typography_by_page=typography,
+    )
+    assert analysis["heading_count"] == 0
+    assert annotations[2] == []
+
+
+def test_document_wide_baseline_detects_large_title_on_sparse_page():
+    ordinary = [
+        paragraph(index, "Ordinary body paragraph establishing the document font size.",
+                  (0.1, 0.05 + index * 0.035, 0.9, 0.075 + index * 0.035))
+        for index in range(1, 10)
+    ]
+    title = paragraph(1, "The House on the Hill", (0.12, 0.20, 0.88, 0.25))
+    body = paragraph(2, "He never left", (0.1, 0.34, 0.9, 0.40))
+    typography = {
+        1: [
+            {"text": item["text"], "bbox": item["bbox"], "font_size": 10,
+             "font_weight": 400, "bold": False, "italic": False}
+            for item in ordinary
+        ],
+        2: [
+            {"text": title["text"], "bbox": title["bbox"], "font_size": 22,
+             "font_weight": 700, "bold": True, "italic": False},
+            {"text": body["text"], "bbox": body["bbox"], "font_size": 10,
+             "font_weight": 400, "bold": False, "italic": False},
+        ],
+    }
+    analysis, annotations = detect_document_structure(
+        {1: ordinary, 2: [title, body]}, total_pages=2,
+        typography_by_page=typography,
+    )
+    assert analysis["heading_count"] == 1
+    assert annotations[2][0]["kind"] == "display_heading"
