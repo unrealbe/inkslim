@@ -66,9 +66,10 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                             else container_transform.multiply(parent_matrix)
                         )
                         container = getattr(container, "container", None)
-                    scale_x = math.hypot(matrix.a, matrix.b)
-                    scale_y = math.hypot(matrix.c, matrix.d)
-                    candidate_scale = math.sqrt(scale_x * scale_y)
+                    # Font size is measured along the text's vertical axis.
+                    # Horizontal-only stretching must not inflate the apparent
+                    # point size used by the heading classifier.
+                    candidate_scale = math.hypot(matrix.c, matrix.d)
                     if math.isfinite(candidate_scale) and candidate_scale > 0:
                         effective_scale = candidate_scale
                 except (AttributeError, TypeError, ValueError, OverflowError):
