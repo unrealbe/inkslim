@@ -125,17 +125,18 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                     for token in ("bold", "demi", "semibold", "black", "heavy")
                 )
                 records.append({
-                    "text": text,
-                    "bbox": [
+                    # Keep checkpoint-independent records compact: structure
+                    # matching needs geometry, size, emphasis and text length,
+                    # not a second copy of every extracted text string.
+                    "bbox": (
                         max(0.0, min(1.0, (x0 - left_bound) / page_width)),
                         max(0.0, min(1.0, (top_bound - y1) / page_height)),
                         max(0.0, min(1.0, (x1 - left_bound) / page_width)),
                         max(0.0, min(1.0, (top_bound - y0) / page_height)),
-                    ],
+                    ),
                     "font_size": font_size,
-                    "font_weight": weight,
+                    "text_length": len(text),
                     "bold": bold,
-                    "font_name": font_name,
                     "italic": _font_is_italic(normalized_name),
                 })
             except Exception as exc:
