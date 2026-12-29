@@ -11,6 +11,25 @@ import pypdfium2 as pdfium
 logger = logging.getLogger(__name__)
 
 
+class TypographyRecord:
+    """Compact mapping-like record for the few fields structure detection uses."""
+
+    __slots__ = ("bbox", "font_size", "text_length", "bold", "italic")
+
+    def __init__(self, bbox, font_size, text_length, bold, italic):
+        self.bbox = bbox
+        self.font_size = font_size
+        self.text_length = text_length
+        self.bold = bold
+        self.italic = italic
+
+    def get(self, key: str, default=None):
+        return getattr(self, key, default)
+
+    def __getitem__(self, key: str):
+        return getattr(self, key)
+
+
 def _font_is_italic(font_name: str) -> bool:
     """Recognize common PDF font naming conventions for italic faces."""
     normalized = str(font_name or "").casefold().strip()
@@ -124,21 +143,18 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                     token in normalized_name
                     for token in ("bold", "demi", "semibold", "black", "heavy")
                 )
-                records.append({
-                    # Keep checkpoint-independent records compact: structure
-                    # matching needs geometry, size, emphasis and text length,
-                    # not a second copy of every extracted text string.
-                    "bbox": (
+                records.append(TypographyRecord(
+                    bbox=(
                         max(0.0, min(1.0, (x0 - left_bound) / page_width)),
                         max(0.0, min(1.0, (top_bound - y1) / page_height)),
                         max(0.0, min(1.0, (x1 - left_bound) / page_width)),
                         max(0.0, min(1.0, (top_bound - y0) / page_height)),
                     ),
-                    "font_size": font_size,
-                    "text_length": len(text),
-                    "bold": bold,
-                    "italic": _font_is_italic(normalized_name),
-                })
+                    font_size=font_size,
+                    text_length=len(text),
+                    bold=bold,
+                    italic=_font_is_italic(normalized_name),
+                ))
             except Exception as exc:
                 logger.debug("Skipping unreadable PDF text-object typography: %s", exc)
     finally:
