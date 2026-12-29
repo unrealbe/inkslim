@@ -137,6 +137,26 @@ def extract_page_typography(page: Any) -> list[TypographyRecord]:
                     except Exception:
                         weight = 400
                 normalized_name = font_name.casefold()
+                # PDFium font flags are authoritative for embedded fonts whose
+                # PostScript names omit style suffixes (e.g. subsetted custom
+                # italic faces). Keep the font-name heuristic as a fallback.
+                font_flags = 0
+                italic_angle = 0.0
+                if font is not None:
+                    try:
+                        font_flags = int(font.get_flags())
+                    except Exception:
+                        font_flags = 0
+                    try:
+                        italic_angle = float(font.get_italic_angle())
+                    except Exception:
+                        italic_angle = 0.0
+                # PDFium's FPDF_FONT_ITALIC flag is bit 6 (0x40).
+                italic = (
+                    bool(font_flags & 0x40)
+                    or (math.isfinite(italic_angle) and abs(italic_angle) > 0.01)
+                    or _font_is_italic(normalized_name)
+                )
                 # PDFium may report weight 0 (unknown) for embedded/base-14
                 # fonts. Font naming is a useful independent fallback.
                 bold = weight >= 600 or any(
@@ -153,7 +173,7 @@ def extract_page_typography(page: Any) -> list[TypographyRecord]:
                     font_size=font_size,
                     text_length=len(text),
                     bold=bold,
-                    italic=_font_is_italic(normalized_name),
+                    italic=italic,
                 ))
             except Exception as exc:
                 logger.debug("Skipping unreadable PDF text-object typography: %s", exc)
