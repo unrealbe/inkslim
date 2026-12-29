@@ -286,6 +286,8 @@ def _is_page_opening_paragraph(
     """Return whether a paragraph is among the first two page text blocks."""
     paragraph_index = paragraph.get("paragraph_index")
     for position, candidate in enumerate(page_paragraphs):
+        if not isinstance(candidate, dict):
+            continue
         if candidate is paragraph or (
             paragraph_index is not None
             and candidate.get("paragraph_index") == paragraph_index
