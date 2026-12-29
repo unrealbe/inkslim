@@ -11,6 +11,24 @@ import pypdfium2 as pdfium
 logger = logging.getLogger(__name__)
 
 
+def _font_is_italic(font_name: str) -> bool:
+    """Recognize common PDF font naming conventions for italic faces."""
+    normalized = str(font_name or "").casefold().strip()
+    return (
+        any(token in normalized for token in ("italic", "oblique", "kursiv"))
+        or normalized.endswith(("-it", "-boldit", "-semiboldit"))
+    )
+
+
+def _effective_font_scale(matrix: Any) -> float:
+    """Return transformed text height perpendicular to its baseline."""
+    baseline_scale = math.hypot(matrix.a, matrix.b)
+    determinant = abs(matrix.a * matrix.d - matrix.b * matrix.c)
+    if baseline_scale <= 0:
+        return 0.0
+    return determinant / baseline_scale
+
+
 def extract_page_typography(page: Any) -> list[dict[str, Any]]:
     """Return normalized bounds and font attributes for native PDF text objects.
 
@@ -69,11 +87,7 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                     # Measure the transformed text height perpendicular to
                     # its baseline. The raw vertical vector includes shear, so
                     # its length alone overstates the font size on skewed text.
-                    baseline_scale = math.hypot(matrix.a, matrix.b)
-                    determinant = abs(matrix.a * matrix.d - matrix.b * matrix.c)
-                    candidate_scale = (
-                        determinant / baseline_scale if baseline_scale > 0 else 0.0
-                    )
+                    candidate_scale = _effective_font_scale(matrix)
                     if math.isfinite(candidate_scale) and candidate_scale > 0:
                         effective_scale = candidate_scale
                 except (AttributeError, TypeError, ValueError, OverflowError):
@@ -122,10 +136,7 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                     "font_weight": weight,
                     "bold": bold,
                     "font_name": font_name,
-                    "italic": (
-                        any(token in normalized_name for token in ("italic", "oblique", "kursiv"))
-                        or normalized_name.endswith(("-it", "-boldit", "-semiboldit"))
-                    ),
+                    "italic": _font_is_italic(normalized_name),
                 })
             except Exception as exc:
                 logger.debug("Skipping unreadable PDF text-object typography: %s", exc)
