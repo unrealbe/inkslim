@@ -48,7 +48,7 @@ def _effective_font_scale(matrix: Any) -> float:
     return determinant / baseline_scale
 
 
-def extract_page_typography(page: Any) -> list[dict[str, Any]]:
+def extract_page_typography(page: Any) -> list[TypographyRecord]:
     """Return normalized bounds and font attributes for native PDF text objects.
 
     Text-page and page-object handles are scoped to this call. PDFium owns the
@@ -69,7 +69,7 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
         return []
 
     text_page = page.get_textpage()
-    records: list[dict[str, Any]] = []
+    records: list[TypographyRecord] = []
     try:
         text_objects = page.get_objects(
             filter=[pdfium.raw.FPDF_PAGEOBJ_TEXT],
