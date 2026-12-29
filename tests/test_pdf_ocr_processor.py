@@ -444,3 +444,22 @@ def test_typography_extraction_skips_ocr_only_and_empty_pages(monkeypatch):
     assert document.pages[0].closed is False
     assert document.pages[1].closed is True
     assert document.pages[2].closed is False
+
+
+def test_typography_page_open_failure_falls_back_to_empty_records():
+    class BrokenDocument:
+        def __getitem__(self, _index):
+            raise RuntimeError("page cannot be opened")
+
+    class FakeStore:
+        def is_cancel_requested(self, _job_id):
+            return False
+
+    result = ocr_processor._extract_document_typography(
+        BrokenDocument(), 1, FakeStore(), "job-page-open",
+        stitched_pages={
+            1: [{"source": "native", "text": "A valid stored paragraph"}],
+        },
+    )
+
+    assert result == {1: []}
