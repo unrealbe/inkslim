@@ -1283,5 +1283,13 @@ def test_gemini_refinement_is_skipped_when_heuristic_chapters_exceed_candidate_c
          for index in range(1201)},
         structure, annotations, total_pages=1201, api_key="test-key",
     )
-    assert len(result["chapters"]) == 1201
+    assert result["chapters"] == []
     assert result["reasoning"] == "heuristic_chapter_count_exceeds_candidate_limit"
+    preserved, _ = gemini.apply_gemini_structure_refinement(
+        {index + 1: [{"paragraph_index": 0, "text": f"Chapter {index + 1}"}]
+         for index in range(1201)},
+        structure, annotations, result, total_pages=1201,
+    )
+    assert preserved["chapters"] == chapters
+    assert preserved["ai_refined"] is False
+    assert preserved["ai_skipped_reason"] == "heuristic_chapter_count_exceeds_candidate_limit"
