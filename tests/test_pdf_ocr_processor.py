@@ -393,3 +393,50 @@ def test_typography_extraction_honors_cancellation_between_pages(monkeypatch):
     assert extracted == [1]
     assert document.pages[0].closed is True
     assert document.pages[1].closed is False
+
+
+
+def test_typography_extraction_skips_ocr_only_and_empty_pages(monkeypatch):
+    class FakePage:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class FakeDocument:
+        def __init__(self, count):
+            self.pages = [FakePage() for _ in range(count)]
+
+        def __getitem__(self, index):
+            return self.pages[index]
+
+    class FakeStore:
+        def is_cancel_requested(self, job_id):
+            return False
+
+    document = FakeDocument(3)
+    calls = []
+
+    def fake_extract(page):
+        calls.append(page)
+        return [{"bbox": (0.1, 0.1, 0.9, 0.2), "font_size": 10,
+                 "text_length": 12, "bold": False, "italic": False}]
+
+    monkeypatch.setattr(ocr_processor, "extract_page_typography", fake_extract)
+    result = ocr_processor._extract_document_typography(
+        document, 3, FakeStore(), "job",
+        stitched_pages={
+            1: [{"source": "tesseract", "text": "OCR-only paragraph"}],
+            2: [{"source": "native", "text": "Native paragraph"}],
+            3: [],
+        },
+    )
+
+    assert result[1] == []
+    assert len(result[2]) == 1
+    assert result[3] == []
+    assert calls == [document.pages[1]]
+    assert document.pages[0].closed is False
+    assert document.pages[1].closed is True
+    assert document.pages[2].closed is False
