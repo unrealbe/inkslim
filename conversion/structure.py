@@ -210,6 +210,27 @@ def _looks_like_visual_heading(text: str) -> bool:
     return bool(first_letter and first_letter.isupper() and not _TERMINAL.search(text))
 
 
+def _looks_like_title_case_heading(text: str) -> bool:
+    """Recognize title case across common European book languages."""
+    connectors = {
+        "a", "an", "and", "as", "at", "but", "by", "for", "from", "in",
+        "into", "nor", "of", "on", "or", "over", "per", "the", "to", "up",
+        "via", "vs", "with", "de", "het", "van", "der", "den", "des",
+        "la", "le", "les", "du", "et", "en", "au", "aux", "un", "une",
+        "da", "di", "del", "della", "das", "do", "dos", "e",
+    }
+    words = re.findall(r"[^\\W\\d_]+(?:['’][^\\W\\d_]+)?", text, re.UNICODE)
+    if not 2 <= len(words) <= 10:
+        return False
+    for index, word in enumerate(words):
+        if index > 0 and word.casefold() in connectors:
+            continue
+        first_letter = next((char for char in word if char.isalpha()), "")
+        if not first_letter or not first_letter.isupper():
+            return False
+    return True
+
+
 def _weighted_body_font_size(records: list[Any]) -> float | None:
     """Estimate body size from the lower weighted distribution of text sizes."""
     weighted: list[tuple[float, int]] = []
@@ -371,7 +392,9 @@ def _classify(
                     or (
                         layout_isolated
                         and (style["italic"] or style["bold"])
+                        and style["coverage"] >= 0.70
                         and style["font_size"] / max(0.1, median_font_size) >= 0.95
+                        and _looks_like_title_case_heading(clean)
                     )
                     for style in visual_styles
                 )
