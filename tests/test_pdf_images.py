@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import pypdfium2 as pdfium
@@ -9,7 +10,9 @@ from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 
 from conversion.pdf.images import PageImage, PageImages, extract_page_images
-from conversion.pdf.typography import extract_page_typography
+from conversion.pdf.typography import (
+    _effective_font_scale, _font_is_italic, extract_page_typography,
+)
 from conversion.storage import JobWorkspace
 
 
@@ -240,3 +243,66 @@ def test_extract_page_typography_uses_vertical_scale_only(
         if item["text"] == "Anisotropically Scaled Heading"
     )
     assert heading["font_size"] == pytest.approx(expected_size, abs=0.5)
+
+
+
+@pytest.mark.parametrize("font_name", [
+    "MinionPro-It", "AGaramondPro-It", "AGaramondPro-BoldIt",
+    "SomeFont-SemiboldIt", "Times-Italic", "Example-Oblique",
+])
+def test_italic_font_name_recognizes_common_postscript_suffixes(font_name):
+    assert _font_is_italic(font_name)
+
+
+@pytest.mark.parametrize("font_name", [
+    "MinionPro-Regular", "AGaramondPro", "Times-Roman", "Example-Bold",
+])
+def test_italic_font_name_rejects_regular_and_bold_faces(font_name):
+    assert not _font_is_italic(font_name)
+
+
+def test_effective_font_scale_excludes_shear_from_text_height():
+    # A 45-degree shear adds a horizontal component to the vertical vector.
+    # The perpendicular height remains 10 pt, not 14.14 pt.
+    matrix = SimpleNamespace(a=1.0, b=0.0, c=1.0, d=1.0)
+    assert _effective_font_scale(matrix) == pytest.approx(1.0)
+
+
+def test_extract_page_typography_keeps_geometry_when_font_metadata_fails():
+    class FakeTextPage:
+        def close(self):
+            self.closed = True
+
+    class FakeTextObject:
+        def extract(self):
+            return "A Visually Emphasized Heading"
+
+        def get_bounds(self):
+            return 72, 600, 300, 620
+
+        def get_font_size(self):
+            return 18
+
+        def get_matrix(self):
+            raise AttributeError("matrix unavailable")
+
+        def get_font(self):
+            raise pdfium.PdfiumError("broken embedded font metadata")
+
+    class FakePage:
+        def get_bbox(self):
+            return 0, 0, 612, 792
+
+        def get_textpage(self):
+            return FakeTextPage()
+
+        def get_objects(self, filter=None, textpage=None):
+            return [FakeTextObject()]
+
+    records = extract_page_typography(FakePage())
+    assert len(records) == 1
+    assert records[0]["text"] == "A Visually Emphasized Heading"
+    assert records[0]["font_size"] == pytest.approx(18)
+    assert records[0]["font_weight"] == 400
+    assert records[0]["bold"] is False
+    assert records[0]["italic"] is False
