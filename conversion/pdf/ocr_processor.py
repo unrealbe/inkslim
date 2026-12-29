@@ -91,19 +91,24 @@ def _extract_document_typography(
         ):
             typography_by_page[page_number] = []
             continue
-        page = document[page_index]
+        page = None
         try:
+            # Page acquisition can fail for a damaged page even when its
+            # persisted text checkpoints are still usable. Typography is
+            # optional, so acquisition and extraction share the same fallback.
+            page = document[page_index]
             typography_by_page[page_number] = extract_page_typography(page)
         except Exception as exc:
-            # Typography is an enhancement only. A malformed text object must
-            # never prevent an otherwise valid conversion.
+            # Typography is an enhancement only. A malformed text object or
+            # page-open failure must not prevent an otherwise valid conversion.
             logger.warning(
                 "Could not extract PDF typography for page %s of job %s: %s",
                 page_number, job_id, exc,
             )
             typography_by_page[page_number] = []
         finally:
-            page.close()
+            if page is not None:
+                page.close()
     return typography_by_page
 
 
