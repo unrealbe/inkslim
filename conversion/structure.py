@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from typing import Any
+from typing import Any, Iterable
 
 SCHEMA_VERSION = 6
 # Headings that are recognized only by their shape (a leading number, or short capitals) are
@@ -231,9 +231,9 @@ def _looks_like_title_case_heading(text: str) -> bool:
     return True
 
 
-def _weighted_body_font_size(records: list[Any]) -> float | None:
-    """Estimate body size from the lower weighted distribution of text sizes."""
-    weighted: list[tuple[float, int]] = []
+def _weighted_body_font_size(records: Iterable[Any]) -> float | None:
+    """Estimate body size from a compact, text-weighted size histogram."""
+    weight_by_size: dict[float, int] = {}
     for record in records:
         try:
             size = float(record.get("font_size"))
@@ -247,12 +247,11 @@ def _weighted_body_font_size(records: list[Any]) -> float | None:
                 weight = max(1, len(text))
         except (AttributeError, TypeError, ValueError):
             continue
-        weighted.append((size, weight))
-    if not weighted:
+        weight_by_size[size] = weight_by_size.get(size, 0) + weight
+    if not weight_by_size:
         return None
-    weighted.sort(key=lambda item: item[0])
-    # A lower 40th-percentile baseline is robust when a short page contains
-    # one long display heading and only one body-text object.
+
+    weighted = sorted(weight_by_size.items())
     threshold = sum(weight for _, weight in weighted) * 0.40
     cumulative = 0
     for size, weight in weighted:
@@ -461,11 +460,11 @@ def detect_document_structure(
     # Estimate the body font from the whole document. A page-local baseline
     # fails on sparse pages and footnote-heavy pages where the heading itself
     # or footnotes dominate the local distribution.
-    all_typography = [
+    all_typography = (
         record
         for records in (typography_by_page or {}).values()
         for record in records
-    ]
+    )
     document_body_font_size = _weighted_body_font_size(all_typography)
 
     for page_number in range(1, total_pages + 1):
