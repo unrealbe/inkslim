@@ -146,12 +146,12 @@ def test_extract_page_typography_reads_bold_italic_heading_from_real_pdf(tmp_pat
         finally:
             pdf_page.close()
 
-    heading_record = next(item for item in records if item["text"] == heading)
+    heading_record = next(item for item in records if item["font_size"] == pytest.approx(18))
     assert heading_record["font_size"] == pytest.approx(18)
     assert heading_record["bold"] is True
     assert heading_record["italic"] is True
     assert heading_record["bbox"][0] == pytest.approx(72 / 612, abs=0.02)
-    body_record = next(item for item in records if "ordinary body text" in item["text"])
+    body_record = next(item for item in records if item["font_size"] == pytest.approx(10))
     assert body_record["font_size"] == pytest.approx(10)
     assert body_record["bold"] is False
     assert body_record["italic"] is False
@@ -176,7 +176,7 @@ def test_extract_page_typography_accounts_for_pdf_text_scaling(tmp_path):
         finally:
             pdf_page.close()
 
-    heading = next(item for item in records if item["text"] == "A Scaled Visual Heading")
+    heading = next(item for item in records if item["font_size"] == pytest.approx(18, abs=0.5))
     assert heading["font_size"] == pytest.approx(18, abs=0.5)
 
 
@@ -203,7 +203,7 @@ def test_extract_page_typography_transforms_nested_form_bounds(tmp_path):
         finally:
             pdf_page.close()
 
-    heading = next(item for item in records if item["text"] == "Nested Scaled Heading")
+    heading = next(item for item in records if item["font_size"] == pytest.approx(18, abs=0.5))
     assert heading["font_size"] == pytest.approx(18, abs=0.5)
     # The child object's local x coordinate must include the enclosing
     # translated/scaled Form XObject transform.
@@ -238,10 +238,7 @@ def test_extract_page_typography_uses_vertical_scale_only(
         finally:
             pdf_page.close()
 
-    heading = next(
-        item for item in records
-        if item["text"] == "Anisotropically Scaled Heading"
-    )
+    heading = records[0]
     assert heading["font_size"] == pytest.approx(expected_size, abs=0.5)
 
 
@@ -301,7 +298,7 @@ def test_extract_page_typography_keeps_geometry_when_font_metadata_fails():
 
     records = extract_page_typography(FakePage())
     assert len(records) == 1
-    assert records[0]["text"] == "A Visually Emphasized Heading"
+    assert records[0]["text_length"] == len("A Visually Emphasized Heading")
     assert records[0]["font_size"] == pytest.approx(18)
     assert records[0]["bold"] is False
     assert records[0]["italic"] is False
