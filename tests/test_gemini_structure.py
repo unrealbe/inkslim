@@ -1188,3 +1188,35 @@ def test_candidate_limit_caps_even_when_annotated_headings_exceed_it():
         annotations, 1, max_candidates=5,
     )
     assert len(candidates) == 5
+
+
+
+def test_candidate_sampling_never_drops_explicit_chapters_for_display_headings():
+    chapter_count = 121
+    heading_count = 1080
+    paragraphs = [
+        {"paragraph_index": index, "text": f"Chapter {index + 1}"}
+        for index in range(chapter_count)
+    ] + [
+        {"paragraph_index": chapter_count + index, "text": f"DISPLAY HEADING {index}"}
+        for index in range(heading_count)
+    ]
+    annotations = {
+        1: [
+            {"paragraph_index": index, "kind": "chapter_heading", "chapter_start": True}
+            for index in range(chapter_count)
+        ] + [
+            {"paragraph_index": chapter_count + index, "kind": "display_heading", "chapter_start": False}
+            for index in range(heading_count)
+        ],
+    }
+
+    candidates = extract_structure_candidates(
+        {1: paragraphs}, {"chapters": [], "excluded_pages": []},
+        annotations, 1, max_candidates=1200,
+    )
+
+    chapter_candidates = [item for item in candidates if item["role"] == "chapter_start"]
+    assert len(candidates) == 1200
+    assert len(chapter_candidates) == chapter_count
+    assert {item["paragraph_index"] for item in chapter_candidates} == set(range(chapter_count))
