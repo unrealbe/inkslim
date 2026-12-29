@@ -219,7 +219,7 @@ def _looks_like_title_case_heading(text: str) -> bool:
         "la", "le", "les", "du", "et", "en", "au", "aux", "un", "une",
         "da", "di", "del", "della", "das", "do", "dos", "e",
     }
-    words = re.findall(r"[^\\W\\d_]+(?:['’][^\\W\\d_]+)?", text, re.UNICODE)
+    words = re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)?", text, re.UNICODE)
     if not 2 <= len(words) <= 10:
         return False
     for index, word in enumerate(words):
