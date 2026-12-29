@@ -253,7 +253,7 @@ def test_visually_emphasized_standalone_title_case_text_becomes_display_heading(
     assert annotations[1][0]["text"] == title["text"]
     assert annotations[1][0]["kind"] == "display_heading"
     assert annotations[1][0]["chapter_start"] is False
-    assert annotations[1][0]["reason"] == "visually_emphasized_standalone_text"
+    assert annotations[1][0]["reason"] == "large_visual_page_opening_title"
 
 
 def test_italic_running_text_and_unstyled_title_case_are_not_visual_headings():
