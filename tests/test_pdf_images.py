@@ -207,3 +207,36 @@ def test_extract_page_typography_transforms_nested_form_bounds(tmp_path):
     assert heading["bbox"][0] == pytest.approx(
         (72 + 10.16 * 1.8) / 612, abs=0.02
     )
+
+
+
+@pytest.mark.parametrize(
+    ("scale_x", "scale_y", "expected_size"),
+    [(1.5, 1.0, 10.0), (1.0, 1.5, 15.0)],
+    ids=["horizontal-only-scale", "vertical-scale"],
+)
+def test_extract_page_typography_uses_vertical_scale_only(
+    tmp_path, scale_x, scale_y, expected_size,
+):
+    pdf_path = tmp_path / f"anisotropic-{scale_x}-{scale_y}.pdf"
+    page = canvas.Canvas(str(pdf_path), pagesize=letter)
+    page.saveState()
+    page.scale(scale_x, scale_y)
+    page.setFont("Times-Bold", 10)
+    page.drawString(40, 300, "Anisotropically Scaled Heading")
+    page.restoreState()
+    page.showPage()
+    page.save()
+
+    with pdfium.PdfDocument(str(pdf_path)) as document:
+        pdf_page = document[0]
+        try:
+            records = extract_page_typography(pdf_page)
+        finally:
+            pdf_page.close()
+
+    heading = next(
+        item for item in records
+        if item["text"] == "Anisotropically Scaled Heading"
+    )
+    assert heading["font_size"] == pytest.approx(expected_size, abs=0.5)
