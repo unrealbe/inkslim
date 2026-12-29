@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import math
 from typing import Any
@@ -137,18 +138,21 @@ def extract_page_typography(page: Any) -> list[TypographyRecord]:
                     except Exception:
                         weight = 400
                 normalized_name = font_name.casefold()
-                # PDFium font flags are authoritative for embedded fonts whose
-                # PostScript names omit style suffixes (e.g. subsetted custom
-                # italic faces). Keep the font-name heuristic as a fallback.
+                # PDFium's raw API exposes font flags and italic angle; the
+                # pypdfium2 PdfFont helper does not wrap these functions.
+                # Keep the font-name heuristic as a fallback when metadata is
+                # unavailable or the underlying PDF font is malformed.
                 font_flags = 0
                 italic_angle = 0.0
                 if font is not None:
                     try:
-                        font_flags = int(font.get_flags())
+                        font_flags = int(pdfium.raw.FPDFFont_GetFlags(font))
                     except Exception:
                         font_flags = 0
                     try:
-                        italic_angle = float(font.get_italic_angle())
+                        angle = ctypes.c_int()
+                        if pdfium.raw.FPDFFont_GetItalicAngle(font, ctypes.byref(angle)):
+                            italic_angle = float(angle.value)
                     except Exception:
                         italic_angle = 0.0
                 # PDFium's FPDF_FONT_ITALIC flag is bit 6 (0x40).
