@@ -196,23 +196,18 @@ def _visual_typography(
     return styles
 
 
-def _is_title_case_heading(text: str) -> bool:
-    """Accept title case with common lowercase connectors, not sentence case."""
-    connector_words = {
-        "a", "an", "and", "as", "at", "but", "by", "for", "from", "in",
-        "into", "nor", "of", "on", "or", "over", "per", "the", "to", "up",
-        "via", "vs", "with",
-    }
-    words = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’][A-Za-zÀ-ÖØ-öø-ÿ]+)?", text)
-    if len(words) < 3:
+def _looks_like_visual_heading(text: str) -> bool:
+    """Accept short, punctuated-free headings across supported languages.
+
+    Strong typography/layout evidence is more reliable than English title-case
+    rules. Requiring an uppercase first letter avoids promoting ordinary
+    sentence-case body text while allowing Dutch, French, German and accents.
+    """
+    words = text.split()
+    if not 2 <= len(words) <= 10:
         return False
-    for index, word in enumerate(words):
-        if index > 0 and word.casefold() in connector_words:
-            continue
-        first_letter = next((char for char in word if char.isalpha()), "")
-        if not first_letter or not first_letter.isupper():
-            return False
-    return True
+    first_letter = next((char for char in text if char.isalpha()), "")
+    return bool(first_letter and first_letter.isupper() and not _TERMINAL.search(text))
 
 
 def _weighted_body_font_size(records: list[dict[str, Any]]) -> float | None:
@@ -273,8 +268,11 @@ def _has_vertical_isolation(
     # This is deliberately relative to the candidate's line height so the
     # rule works across page sizes and common PDF coordinate scales.
     minimum_gap = max(0.012, height * 0.55)
-    gap_above = top - max(previous_bottoms) if previous_bottoms else 0.0
-    gap_below = min(next_tops) - bottom if next_tops else 0.0
+    # A missing neighbour means the candidate is at the page edge (or the
+    # neighbour was removed as a running header/footer). Treat that side as
+    # open whitespace; require a measured gap on every side with a neighbour.
+    gap_above = top - max(previous_bottoms) if previous_bottoms else minimum_gap
+    gap_below = min(next_tops) - bottom if next_tops else minimum_gap
     return gap_above >= minimum_gap and gap_below >= minimum_gap
 
 
@@ -330,8 +328,7 @@ def _classify(
                     paragraph.get("source") != "native"
                     or not visual_styles
                     or median_font_size is None
-                    or not 3 <= len(words) <= 10
-                    or not _is_title_case_heading(clean)
+                    or not _looks_like_visual_heading(clean)
                 ):
                     return None
                 # Evaluate each compatible style independently. Do not combine
@@ -359,10 +356,26 @@ def _classify(
                 )
                 if not strongly_emphasized:
                     return None
-                kind, confidence, reason, chapter_start = (
-                    "styled_heading", 0.84,
-                    "visually_emphasized_standalone_text", False
+                # A large title opening a page is a plausible story/chapter
+                # boundary, unlike an inline display heading. Keep it eligible
+                # for Gemini's semantic decision rather than locking it out.
+                page_opening_title = (
+                    box[1] <= 0.35
+                    and any(
+                        style["font_size"] / max(0.1, median_font_size) >= 1.5
+                        for style in visual_styles
+                    )
                 )
+                if page_opening_title:
+                    kind, confidence, reason, chapter_start = (
+                        "display_heading", 0.86,
+                        "large_visual_page_opening_title", False
+                    )
+                else:
+                    kind, confidence, reason, chapter_start = (
+                        "styled_heading", 0.84,
+                        "visually_emphasized_standalone_text", False
+                    )
 
     paragraph_index = paragraph.get("paragraph_index")
     if type(paragraph_index) is not int or paragraph_index < 0:
@@ -400,6 +413,16 @@ def detect_document_structure(
     page_roles: dict[str, str] = {}
     excluded_pages: list[int] = []
     exclusion_reasons: dict[str, str] = {}
+    # Estimate the body font from the whole document. A page-local baseline
+    # fails on sparse pages and footnote-heavy pages where the heading itself
+    # or footnotes dominate the local distribution.
+    all_typography = [
+        record
+        for records in (typography_by_page or {}).values()
+        for record in records
+    ]
+    document_body_font_size = _weighted_body_font_size(all_typography)
+
     for page_number in range(1, total_pages + 1):
         page_paragraphs = pages.get(page_number, [])
         role, reason = _page_role(
@@ -414,9 +437,7 @@ def detect_document_structure(
             continue
         page_annotations = []
         page_typography = (typography_by_page or {}).get(page_number, [])
-        # Weight by text contribution so splitting one heading into several
-        # PDF objects does not move the page's ordinary body-size baseline.
-        median_font_size = _weighted_body_font_size(page_typography)
+        median_font_size = document_body_font_size
         for paragraph in page_paragraphs:
             suppression = []
             annotation = _classify(
