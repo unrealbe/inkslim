@@ -341,10 +341,7 @@ def test_pdfium_raw_font_metadata_api_accepts_real_pdfium_font(tmp_path):
                 )
                 font = text_object.get_font()
                 flags = pdfium.raw.FPDFFont_GetFlags(font)
-                angle = ctypes.c_int()
-                angle_available = pdfium.raw.FPDFFont_GetItalicAngle(
-                    font, ctypes.byref(angle)
-                )
+                italic_angle = pdfium.raw.FPDFFont_GetItalicAngle(font)
             finally:
                 text_page.close()
         finally:
