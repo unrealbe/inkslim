@@ -1293,3 +1293,57 @@ def test_gemini_refinement_is_skipped_when_heuristic_chapters_exceed_candidate_c
     assert preserved["chapters"] == chapters
     assert preserved["ai_refined"] is False
     assert preserved["ai_skipped_reason"] == "heuristic_chapter_count_exceeds_candidate_limit"
+
+
+def test_styled_semantic_section_title_remains_gemini_candidate():
+    stitched = {
+        18: [
+            {"paragraph_index": 0, "text": "About the Author"},
+            {"paragraph_index": 1, "text": "The author biography begins here."},
+        ],
+    }
+    annotations = {
+        18: [{
+            "paragraph_index": 0, "text": "About the Author",
+            "kind": "styled_heading", "chapter_start": False,
+        }],
+    }
+
+    candidates = extract_structure_candidates(
+        stitched, {"chapters": [], "excluded_pages": []},
+        annotations, 20,
+    )
+
+    heading = next(item for item in candidates if item["paragraph_index"] == 0)
+    assert heading["role"] == "semantic_section_hint"
+    assert heading["context_after"] == "The author biography begins here."
+
+
+def test_gemini_can_promote_styled_semantic_section_title_to_navigation():
+    stitched = {
+        18: [
+            {"paragraph_index": 0, "text": "An Extract from Leviathan"},
+            {"paragraph_index": 1, "text": "The excerpt begins with this paragraph."},
+        ],
+    }
+    annotations = {
+        18: [{
+            "paragraph_index": 0, "text": "An Extract from Leviathan",
+            "kind": "styled_heading", "chapter_start": False,
+        }],
+    }
+    structure, updated = apply_gemini_structure_refinement(
+        stitched,
+        {"chapters": [], "excluded_pages": [], "heading_count": 1},
+        annotations,
+        {"confidence": 0.97, "chapters": [{
+            "page_number": 18, "paragraph_index": 0,
+            "title": "An Extract from Leviathan", "kind": "excerpt",
+        }]},
+        total_pages=20,
+    )
+
+    assert structure["chapter_count"] == 1
+    assert structure["chapters"][0]["kind"] == "excerpt"
+    assert updated[18][0]["kind"] == "chapter_heading"
+    assert updated[18][0]["chapter_start"] is True
