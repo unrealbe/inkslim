@@ -498,6 +498,37 @@ def test_same_size_italic_text_without_vertical_isolation_stays_body_text():
 
 
 
+def test_overlapping_neighbour_prevents_same_size_italic_heading():
+    preceding = paragraph(
+        1, "The preceding paragraph slightly overlaps the display line.",
+        (0.1, 0.10, 0.9, 0.21),
+    )
+    candidate = paragraph(
+        2, "Why Lonny Can't Read and Doesn't Give a Flip",
+        bbox=(0.12, 0.20, 0.88, 0.25),
+    )
+    following = paragraph(
+        3, "The following paragraph resumes after the display line.",
+        (0.1, 0.32, 0.9, 0.38),
+    )
+    typography = [
+        {"text": preceding["text"], "bbox": preceding["bbox"], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": False},
+        {"text": candidate["text"], "bbox": candidate["bbox"], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": True},
+        {"text": following["text"], "bbox": following["bbox"], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": False},
+    ]
+
+    analysis, annotations = detect_document_structure(
+        {1: [preceding, candidate, following]},
+        total_pages=1, typography_by_page={1: typography},
+    )
+
+    assert analysis["heading_count"] == 0
+    assert annotations[1] == []
+
+
 @pytest.mark.parametrize("position", ["top", "bottom", "only"])
 def test_same_size_italic_heading_is_isolated_at_page_edges(position):
     title_bbox = {
