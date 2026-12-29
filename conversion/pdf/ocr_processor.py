@@ -63,8 +63,15 @@ def _ocr_cache_matches_threshold(cache: dict, current_threshold: float) -> bool:
     )
 
 
-def _extract_document_typography(document, total_pages: int, store, job_id: str):
-    """Extract per-page typography while honoring worker cancellation boundaries."""
+def _extract_document_typography(
+    document, total_pages: int, store, job_id: str,
+    *, stitched_pages: dict[int, list[dict[str, Any]]] | None = None,
+):
+    """Extract typography only where native paragraphs can use it.
+
+    OCR-only and empty pages cannot match PDF text-object typography. Skipping
+    them avoids expensive per-object extraction for scanned pages.
+    """
     typography_by_page = {}
     for page_index in range(total_pages):
         page_number = page_index + 1
@@ -72,6 +79,17 @@ def _extract_document_typography(document, total_pages: int, store, job_id: str)
             raise JobCancelled(
                 f"Cancellation requested before typography page {page_number}"
             )
+        page_paragraphs = (stitched_pages or {}).get(page_number, [])
+        sources = [
+            paragraph.get("source")
+            for paragraph in page_paragraphs
+            if isinstance(paragraph, dict)
+        ]
+        if not page_paragraphs or (
+            sources and all(source is not None and source != "native" for source in sources)
+        ):
+            typography_by_page[page_number] = []
+            continue
         page = document[page_index]
         try:
             typography_by_page[page_number] = extract_page_typography(page)
@@ -444,7 +462,8 @@ class PdfOcrJobProcessor:
                     # and annotations. Never reuse them when either is rebuilt.
                     workspace.invalidate_structure_derived_outputs()
                     typography_by_page = _extract_document_typography(
-                        document, total_pages, store, job.id
+                        document, total_pages, store, job.id,
+                        stitched_pages=stitched_pages,
                     )
                     structure, page_annotations = detect_document_structure(
                         stitched_pages, total_pages=total_pages,
