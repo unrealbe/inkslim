@@ -126,7 +126,7 @@ def _unreliable_ocr(paragraph: dict[str, Any]) -> bool:
 
 
 def _visual_typography(
-    paragraph: dict[str, Any], records: list[dict[str, Any]]
+    paragraph: dict[str, Any], records: list[Any]
 ) -> list[dict[str, Any]]:
     """Return compatible styles whose combined text runs cover the paragraph."""
     paragraph_box = _bbox(paragraph)
@@ -210,7 +210,7 @@ def _looks_like_visual_heading(text: str) -> bool:
     return bool(first_letter and first_letter.isupper() and not _TERMINAL.search(text))
 
 
-def _weighted_body_font_size(records: list[dict[str, Any]]) -> float | None:
+def _weighted_body_font_size(records: list[Any]) -> float | None:
     """Estimate body size from the lower weighted distribution of text sizes."""
     weighted: list[tuple[float, int]] = []
     for record in records:
@@ -282,7 +282,7 @@ def _has_vertical_isolation(
 
 def _classify(
     paragraph: dict[str, Any], *, suppressed: list[bool] | None = None,
-    typography: list[dict[str, Any]] | None = None,
+    typography: list[Any] | None = None,
     median_font_size: float | None = None,
     layout_isolated: bool = False,
 ) -> dict[str, Any] | None:
@@ -402,7 +402,7 @@ def _classify(
 
 def detect_document_structure(
     pages: dict[int, list[dict[str, Any]]], *, total_pages: int,
-    typography_by_page: dict[int, list[dict[str, Any]]] | None = None,
+    typography_by_page: dict[int, list[Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[int, list[dict[str, Any]]]]:
     """Return document-level chapter index and separate per-page annotations."""
     if total_pages < 1:
