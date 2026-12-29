@@ -287,6 +287,10 @@ def _has_vertical_isolation(
             previous_bottoms.append(other_bottom)
         elif other_top >= bottom:
             next_tops.append(other_top)
+        else:
+            # A vertically overlapping paragraph is not whitespace. This also
+            # conservatively rejects text in an adjacent column at the same y.
+            return False
 
     # Both neighboring text regions must be separated by a substantial gap.
     # This is deliberately relative to the candidate's line height so the
@@ -404,7 +408,7 @@ def _classify(
                 # for Gemini's semantic decision rather than locking it out.
                 page_opening_title = (
                     page_opening
-                    and box[1] <= 0.35
+                    and box[1] < 0.35
                     and any(
                         style["font_size"] / max(0.1, median_font_size) >= 1.5
                         for style in visual_styles
