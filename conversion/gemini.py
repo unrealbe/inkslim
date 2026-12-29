@@ -200,10 +200,16 @@ def extract_structure_candidates(
                 continue
 
             annot = existing_headings.get((page_number, p_idx))
-            # Styled display headings are deliberately inline-only. Keep them
-            # available as neighboring context, but never offer them as
-            # navigation candidates to Gemini.
-            if annot and annot.get("kind") == "styled_heading":
+            is_semantic_hint = (
+                len(text) <= 120 and bool(_SEMANTIC_SECTION_HINT.match(text))
+            )
+            # Visually styled headings are normally inline-only. Recognized
+            # semantic section titles (author bio, excerpt, glossary, etc.)
+            # remain eligible for Gemini's navigation decision.
+            if (
+                annot and annot.get("kind") == "styled_heading"
+                and not is_semantic_hint
+            ):
                 continue
             is_existing_chapter = bool(annot and annot.get("chapter_start"))
             is_existing_heading = bool(annot)
@@ -221,7 +227,6 @@ def extract_structure_candidates(
             )
 
             # Selection rules for candidates
-            is_semantic_hint = len(text) <= 120 and bool(_SEMANTIC_SECTION_HINT.match(text))
             is_candidate = (
                 is_existing_heading
                 or is_existing_chapter
@@ -517,7 +522,18 @@ def apply_gemini_structure_refinement(
                 ),
                 None,
             )
-            if existing_annotation and existing_annotation.get("kind") == "styled_heading":
+            source_text = " ".join(
+                str(paragraphs_by_index[p_idx].get("text", "")).split()
+            ).strip()
+            is_semantic_hint = (
+                len(source_text) <= 120
+                and bool(_SEMANTIC_SECTION_HINT.match(source_text))
+            )
+            if (
+                existing_annotation
+                and existing_annotation.get("kind") == "styled_heading"
+                and not is_semantic_hint
+            ):
                 continue
 
             # Gemini can mistake a contents-page entry for the real section.
