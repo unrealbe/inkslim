@@ -388,6 +388,10 @@ def test_typography_extraction_honors_cancellation_between_pages(monkeypatch):
     with pytest.raises(JobCancelled, match="typography page 2"):
         ocr_processor._extract_document_typography(
             document, 2, CancellingStore(), "job-123",
+            stitched_pages={
+                1: [{"source": "native", "text": "first page"}],
+                2: [{"source": "native", "text": "second page"}],
+            },
         )
 
     assert extracted == [1]
