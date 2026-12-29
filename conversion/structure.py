@@ -218,8 +218,12 @@ def _weighted_body_font_size(records: list[dict[str, Any]]) -> float | None:
             size = float(record.get("font_size"))
             if not math.isfinite(size) or size <= 0:
                 continue
-            text = " ".join(str(record.get("text", "")).split()).strip()
-            weight = max(1, len(text))
+            text_length = record.get("text_length")
+            if type(text_length) is int and text_length >= 0:
+                weight = max(1, text_length)
+            else:
+                text = " ".join(str(record.get("text", "")).split()).strip()
+                weight = max(1, len(text))
         except (AttributeError, TypeError, ValueError):
             continue
         weighted.append((size, weight))
