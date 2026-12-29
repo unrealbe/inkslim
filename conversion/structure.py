@@ -280,11 +280,26 @@ def _has_vertical_isolation(
     return gap_above >= minimum_gap and gap_below >= minimum_gap
 
 
+def _is_page_opening_paragraph(
+    paragraph: dict[str, Any], page_paragraphs: list[dict[str, Any]]
+) -> bool:
+    """Return whether a paragraph is among the first two page text blocks."""
+    paragraph_index = paragraph.get("paragraph_index")
+    for position, candidate in enumerate(page_paragraphs):
+        if candidate is paragraph or (
+            paragraph_index is not None
+            and candidate.get("paragraph_index") == paragraph_index
+        ):
+            return position <= 1
+    return False
+
+
 def _classify(
     paragraph: dict[str, Any], *, suppressed: list[bool] | None = None,
     typography: list[Any] | None = None,
     median_font_size: float | None = None,
     layout_isolated: bool = False,
+    page_opening: bool = False,
 ) -> dict[str, Any] | None:
     text = paragraph.get("text")
     box = _bbox(paragraph)
@@ -364,7 +379,8 @@ def _classify(
                 # boundary, unlike an inline display heading. Keep it eligible
                 # for Gemini's semantic decision rather than locking it out.
                 page_opening_title = (
-                    box[1] <= 0.35
+                    page_opening
+                    and box[1] <= 0.35
                     and any(
                         style["font_size"] / max(0.1, median_font_size) >= 1.5
                         for style in visual_styles
@@ -448,6 +464,7 @@ def detect_document_structure(
                 paragraph, suppressed=suppression, typography=page_typography,
                 median_font_size=median_font_size,
                 layout_isolated=_has_vertical_isolation(paragraph, page_paragraphs),
+                page_opening=_is_page_opening_paragraph(paragraph, page_paragraphs),
             )
             if annotation is None:
                 suppressed_low_confidence += len(suppression)
