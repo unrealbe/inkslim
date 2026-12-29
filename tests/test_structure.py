@@ -500,9 +500,14 @@ def test_same_size_italic_text_without_vertical_isolation_stays_body_text():
 
 @pytest.mark.parametrize("position", ["top", "bottom", "only"])
 def test_same_size_italic_heading_is_isolated_at_page_edges(position):
+    title_bbox = {
+        "top": (0.12, 0.02, 0.88, 0.07),
+        "bottom": (0.12, 0.75, 0.88, 0.80),
+        "only": (0.12, 0.40, 0.88, 0.45),
+    }[position]
     title = paragraph(
         2, "Why Lonny Can't Read and Doesn't Give a Flip",
-        bbox=(0.12, 0.20, 0.88, 0.25),
+        bbox=title_bbox,
     )
     surrounding = [title]
     typography = [{
@@ -511,7 +516,7 @@ def test_same_size_italic_heading_is_isolated_at_page_edges(position):
     }]
     if position == "top":
         body = paragraph(3, "The following paragraph resumes after the display line.",
-                         (0.1, 0.34, 0.9, 0.40))
+                         (0.1, 0.15, 0.9, 0.21))
         surrounding.append(body)
         typography.append({
             "text": body["text"], "bbox": body["bbox"], "font_size": 10,
@@ -519,7 +524,7 @@ def test_same_size_italic_heading_is_isolated_at_page_edges(position):
         })
     elif position == "bottom":
         body = paragraph(1, "The preceding paragraph ends before the display line.",
-                         (0.1, 0.06, 0.9, 0.12))
+                         (0.1, 0.60, 0.9, 0.66))
         surrounding.insert(0, body)
         typography.insert(0, {
             "text": body["text"], "bbox": body["bbox"], "font_size": 10,
