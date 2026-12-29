@@ -258,6 +258,62 @@ def test_italic_font_name_rejects_regular_and_bold_faces(font_name):
     assert not _font_is_italic(font_name)
 
 
+@pytest.mark.parametrize(
+    ("flags", "italic_angle", "expected"),
+    [(0x40, 0.0, True), (0, -12.0, True), (0, 0.0, False)],
+)
+def test_extract_page_typography_uses_pdfium_italic_metadata(
+    flags, italic_angle, expected,
+):
+    class FakeTextPage:
+        def close(self):
+            self.closed = True
+
+    class FakeFont:
+        def get_base_name(self):
+            return "EmbeddedSubsetFont"
+
+        def get_weight(self):
+            return 400
+
+        def get_flags(self):
+            return flags
+
+        def get_italic_angle(self):
+            return italic_angle
+
+    class FakeTextObject:
+        def extract(self):
+            return "A Visually Emphasized Heading"
+
+        def get_bounds(self):
+            return 72, 600, 300, 620
+
+        def get_font_size(self):
+            return 18
+
+        def get_matrix(self):
+            raise AttributeError("matrix unavailable")
+
+        def get_font(self):
+            return FakeFont()
+
+    class FakePage:
+        def get_bbox(self):
+            return 0, 0, 612, 792
+
+        def get_textpage(self):
+            return FakeTextPage()
+
+        def get_objects(self, filter=None, textpage=None):
+            return [FakeTextObject()]
+
+    records = extract_page_typography(FakePage())
+
+    assert len(records) == 1
+    assert records[0]["italic"] is expected
+
+
 def test_effective_font_scale_excludes_shear_from_text_height():
     # A 45-degree shear adds a horizontal component to the vertical vector.
     # The perpendicular height remains 10 pt, not 14.14 pt.
