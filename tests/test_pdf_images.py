@@ -3,8 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-import ctypes
-
 import pytest
 import pypdfium2 as pdfium
 from PIL import Image
@@ -308,10 +306,9 @@ def test_extract_page_typography_uses_pdfium_italic_metadata(
         assert isinstance(font, FakeFont)
         return flags
 
-    def fake_get_italic_angle(font, angle_pointer):
+    def fake_get_italic_angle(font):
         assert isinstance(font, FakeFont)
-        angle_pointer._obj.value = italic_angle
-        return True
+        return italic_angle
 
     monkeypatch.setattr(pdfium.raw, "FPDFFont_GetFlags", fake_get_flags)
     monkeypatch.setattr(pdfium.raw, "FPDFFont_GetItalicAngle", fake_get_italic_angle)
@@ -354,9 +351,10 @@ def test_pdfium_raw_font_metadata_api_accepts_real_pdfium_font(tmp_path):
             pdf_page.close()
 
     assert isinstance(flags, int)
-    assert flags & 0x40
-    assert angle_available is True
-    assert isinstance(angle.value, int)
+    # PDFium may omit the italic descriptor flag for standard fonts;
+    # the dedicated API still reports the face's actual italic angle.
+    assert isinstance(italic_angle, int)
+    assert italic_angle < 0
 
 
 def test_effective_font_scale_excludes_shear_from_text_height():
