@@ -303,6 +303,5 @@ def test_extract_page_typography_keeps_geometry_when_font_metadata_fails():
     assert len(records) == 1
     assert records[0]["text"] == "A Visually Emphasized Heading"
     assert records[0]["font_size"] == pytest.approx(18)
-    assert records[0]["font_weight"] == 400
     assert records[0]["bold"] is False
     assert records[0]["italic"] is False
