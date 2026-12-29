@@ -378,6 +378,32 @@ def query_gemini_structure(
     base_url: str = DEFAULT_GEMINI_BASE_URL,
 ) -> dict[str, Any]:
     """Query Gemini API to obtain structure and chapter refinement analysis."""
+    # If heuristic chapter boundaries alone exceed the outbound candidate
+    # budget, sampling would hide some of them from Gemini. A partial AI result
+    # could then demote valid chapters that Gemini never had a chance to see.
+    # Preserve the deterministic structure instead of refining an incomplete set.
+    heuristic_chapters = structure_analysis.get("chapters", [])
+    if isinstance(heuristic_chapters, list) and len(heuristic_chapters) > 1200:
+        logger.warning(
+            "Skipping Gemini structure refinement: %s heuristic chapter starts "
+            "exceed the candidate limit",
+            len(heuristic_chapters),
+        )
+        return {
+            "chapters": [
+                {
+                    "page_number": item["page_number"],
+                    "paragraph_index": item["paragraph_index"],
+                    "title": item["title"],
+                    "kind": item.get("kind", "chapter"),
+                    "reason": "preserved_heuristic_candidate_limit",
+                }
+                for item in heuristic_chapters
+            ],
+            "confidence": 1.0,
+            "reasoning": "heuristic_chapter_count_exceeds_candidate_limit",
+        }
+
     candidates = extract_structure_candidates(
         stitched_pages, structure_analysis, page_annotations, total_pages
     )
