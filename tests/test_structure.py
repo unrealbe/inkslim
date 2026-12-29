@@ -438,3 +438,60 @@ def test_split_heading_objects_do_not_outvote_body_text_for_baseline():
 
     assert analysis["heading_count"] == 1
     assert annotations[1][0]["kind"] == "styled_heading"
+
+
+
+def test_same_size_italic_title_is_detected_when_isolated_by_whitespace():
+    title = paragraph(
+        2, "Why Lonny Can't Read and Doesn't Give a Flip",
+        bbox=(0.12, 0.20, 0.88, 0.25),
+    )
+    surrounding = [
+        paragraph(1, "The preceding paragraph ends before the display line.", (0.1, 0.08, 0.9, 0.14)),
+        title,
+        paragraph(3, "The following paragraph resumes after the display line.", (0.1, 0.32, 0.9, 0.38)),
+    ]
+    typography = [
+        {"text": "The preceding paragraph ends before the display line.",
+         "bbox": [0.1, 0.08, 0.9, 0.14], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": False},
+        {"text": title["text"], "bbox": title["bbox"], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": True},
+        {"text": "The following paragraph resumes after the display line.",
+         "bbox": [0.1, 0.32, 0.9, 0.38], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": False},
+    ]
+
+    analysis, annotations = detect_document_structure(
+        {1: surrounding}, total_pages=1, typography_by_page={1: typography},
+    )
+
+    assert analysis["heading_count"] == 1
+    assert annotations[1][0]["text"] == title["text"]
+    assert annotations[1][0]["kind"] == "styled_heading"
+    assert annotations[1][0]["chapter_start"] is False
+
+
+def test_same_size_italic_text_without_vertical_isolation_stays_body_text():
+    preceding = paragraph(1, "The preceding paragraph ends immediately above.", (0.1, 0.08, 0.9, 0.20))
+    candidate = paragraph(
+        2, "Why Lonny Can't Read and Doesn't Give a Flip",
+        bbox=(0.12, 0.20, 0.88, 0.25),
+    )
+    following = paragraph(3, "The following paragraph starts immediately below.", (0.1, 0.25, 0.9, 0.38))
+    typography = [
+        {"text": preceding["text"], "bbox": preceding["bbox"], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": False},
+        {"text": candidate["text"], "bbox": candidate["bbox"], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": True},
+        {"text": following["text"], "bbox": following["bbox"], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": False},
+    ]
+
+    analysis, annotations = detect_document_structure(
+        {1: [preceding, candidate, following]},
+        total_pages=1, typography_by_page={1: typography},
+    )
+
+    assert analysis["heading_count"] == 0
+    assert annotations[1] == []
