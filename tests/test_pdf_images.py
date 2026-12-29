@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import ctypes
+
 import pytest
 import pypdfium2 as pdfium
 from PIL import Image
@@ -263,7 +265,7 @@ def test_italic_font_name_rejects_regular_and_bold_faces(font_name):
     [(0x40, 0.0, True), (0, -12.0, True), (0, 0.0, False)],
 )
 def test_extract_page_typography_uses_pdfium_italic_metadata(
-    flags, italic_angle, expected,
+    flags, italic_angle, expected, monkeypatch,
 ):
     class FakeTextPage:
         def close(self):
@@ -275,12 +277,6 @@ def test_extract_page_typography_uses_pdfium_italic_metadata(
 
         def get_weight(self):
             return 400
-
-        def get_flags(self):
-            return flags
-
-        def get_italic_angle(self):
-            return italic_angle
 
     class FakeTextObject:
         def extract(self):
@@ -308,10 +304,59 @@ def test_extract_page_typography_uses_pdfium_italic_metadata(
         def get_objects(self, filter=None, textpage=None):
             return [FakeTextObject()]
 
+    def fake_get_flags(font):
+        assert isinstance(font, FakeFont)
+        return flags
+
+    def fake_get_italic_angle(font, angle_pointer):
+        assert isinstance(font, FakeFont)
+        angle_pointer._obj.value = italic_angle
+        return True
+
+    monkeypatch.setattr(pdfium.raw, "FPDFFont_GetFlags", fake_get_flags)
+    monkeypatch.setattr(pdfium.raw, "FPDFFont_GetItalicAngle", fake_get_italic_angle)
+
     records = extract_page_typography(FakePage())
 
     assert len(records) == 1
     assert records[0]["italic"] is expected
+
+
+def test_pdfium_raw_font_metadata_api_accepts_real_pdfium_font(tmp_path):
+    pdf_path = tmp_path / "raw-font-metadata.pdf"
+    page = canvas.Canvas(str(pdf_path), pagesize=letter)
+    page.setFont("Times-Italic", 12)
+    page.drawString(72, 668, "An Embedded Italic Font")
+    page.showPage()
+    page.save()
+
+    with pdfium.PdfDocument(str(pdf_path)) as document:
+        pdf_page = document[0]
+        try:
+            text_page = pdf_page.get_textpage()
+            try:
+                text_object = next(
+                    obj for obj in pdf_page.get_objects(
+                        filter=[pdfium.raw.FPDF_PAGEOBJ_TEXT],
+                        textpage=text_page,
+                    )
+                    if obj.extract().strip()
+                )
+                font = text_object.get_font()
+                flags = pdfium.raw.FPDFFont_GetFlags(font)
+                angle = ctypes.c_int()
+                angle_available = pdfium.raw.FPDFFont_GetItalicAngle(
+                    font, ctypes.byref(angle)
+                )
+            finally:
+                text_page.close()
+        finally:
+            pdf_page.close()
+
+    assert isinstance(flags, int)
+    assert flags & 0x40
+    assert angle_available is True
+    assert isinstance(angle.value, int)
 
 
 def test_effective_font_scale_excludes_shear_from_text_height():
