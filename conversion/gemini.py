@@ -390,17 +390,10 @@ def query_gemini_structure(
             len(heuristic_chapters),
         )
         return {
-            "chapters": [
-                {
-                    "page_number": item["page_number"],
-                    "paragraph_index": item["paragraph_index"],
-                    "title": item["title"],
-                    "kind": item.get("kind", "chapter"),
-                    "reason": "preserved_heuristic_candidate_limit",
-                }
-                for item in heuristic_chapters
-            ],
-            "confidence": 1.0,
+            # An empty proposal tells apply_gemini_structure_refinement to keep
+            # the complete heuristic chapter list untouched.
+            "chapters": [],
+            "confidence": 0.0,
             "reasoning": "heuristic_chapter_count_exceeds_candidate_limit",
         }
 
@@ -563,7 +556,11 @@ def apply_gemini_structure_refinement(
             "Gemini structure refinement produced 0 valid chapters; keeping heuristic structure"
         )
         structure_analysis["ai_refined"] = False
-        structure_analysis["ai_skipped_reason"] = "no_valid_chapters_returned"
+        structure_analysis["ai_skipped_reason"] = (
+            "heuristic_chapter_count_exceeds_candidate_limit"
+            if gemini_result.get("reasoning") == "heuristic_chapter_count_exceeds_candidate_limit"
+            else "no_valid_chapters_returned"
+        )
         return structure_analysis, page_annotations
 
     # Build refined chapter list
