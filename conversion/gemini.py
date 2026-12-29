@@ -240,10 +240,12 @@ def extract_structure_candidates(
                 role = "body"
                 if is_existing_chapter:
                     role = "chapter_start"
+                elif is_semantic_hint:
+                    # Preserve semantic section intent even when the paragraph
+                    # also has a visual-heading annotation.
+                    role = "semantic_section_hint"
                 elif is_existing_heading:
                     role = "heading"
-                elif is_semantic_hint:
-                    role = "semantic_section_hint"
                 elif is_top_of_page_candidate:
                     role = "top_of_page"
                 elif is_early_page and paragraph_position <= 2:
