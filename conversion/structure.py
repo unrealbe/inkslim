@@ -242,10 +242,47 @@ def _weighted_body_font_size(records: list[dict[str, Any]]) -> float | None:
     return weighted[-1][0]
 
 
+def _has_vertical_isolation(
+    paragraph: dict[str, Any], page_paragraphs: list[dict[str, Any]]
+) -> bool:
+    """Require clear whitespace both above and below a potential display line."""
+    target = _bbox(paragraph)
+    if target is None:
+        return False
+    _, top, _, bottom = target
+    height = bottom - top
+    if height <= 0:
+        return False
+
+    previous_bottoms: list[float] = []
+    next_tops: list[float] = []
+    paragraph_index = paragraph.get("paragraph_index")
+    for other in page_paragraphs:
+        if other is paragraph or other.get("paragraph_index") == paragraph_index:
+            continue
+        other_box = _bbox(other)
+        if other_box is None:
+            continue
+        _, other_top, _, other_bottom = other_box
+        if other_bottom <= top:
+            previous_bottoms.append(other_bottom)
+        elif other_top >= bottom:
+            next_tops.append(other_top)
+
+    # Both neighboring text regions must be separated by a substantial gap.
+    # This is deliberately relative to the candidate's line height so the
+    # rule works across page sizes and common PDF coordinate scales.
+    minimum_gap = max(0.012, height * 0.55)
+    gap_above = top - max(previous_bottoms) if previous_bottoms else 0.0
+    gap_below = min(next_tops) - bottom if next_tops else 0.0
+    return gap_above >= minimum_gap and gap_below >= minimum_gap
+
+
 def _classify(
     paragraph: dict[str, Any], *, suppressed: list[bool] | None = None,
     typography: list[dict[str, Any]] | None = None,
     median_font_size: float | None = None,
+    layout_isolated: bool = False,
 ) -> dict[str, Any] | None:
     text = paragraph.get("text")
     box = _bbox(paragraph)
@@ -308,6 +345,15 @@ def _classify(
                     or (
                         style["italic"] and style["bold"]
                         and style["font_size"] / max(0.1, median_font_size) >= 1.05
+                    )
+                    # Same-size emphasis is accepted only when the paragraph
+                    # is also isolated by generous whitespace on both sides.
+                    # This catches italic/bold display lines without relying
+                    # on a particular background color or frame.
+                    or (
+                        layout_isolated
+                        and (style["italic"] or style["bold"])
+                        and style["font_size"] / max(0.1, median_font_size) >= 0.95
                     )
                     for style in visual_styles
                 )
@@ -376,6 +422,7 @@ def detect_document_structure(
             annotation = _classify(
                 paragraph, suppressed=suppression, typography=page_typography,
                 median_font_size=median_font_size,
+                layout_isolated=_has_vertical_isolation(paragraph, page_paragraphs),
             )
             if annotation is None:
                 suppressed_low_confidence += len(suppression)
