@@ -620,3 +620,28 @@ def test_document_wide_baseline_detects_large_title_on_sparse_page():
     )
     assert analysis["heading_count"] == 1
     assert annotations[2][0]["kind"] == "display_heading"
+
+
+
+def test_large_visual_heading_in_page_body_remains_inline_only():
+    preceding = paragraph(1, "The preceding narrative paragraph continues the story.",
+                          (0.1, 0.08, 0.9, 0.14))
+    title = paragraph(2, "A New Development in the Story",
+                      (0.12, 0.35, 0.88, 0.41))
+    following = paragraph(3, "The narrative resumes after the emphasized heading.",
+                          (0.1, 0.50, 0.9, 0.56))
+    typography = [
+        {"text": preceding["text"], "bbox": preceding["bbox"], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": False},
+        {"text": title["text"], "bbox": title["bbox"], "font_size": 18,
+         "font_weight": 700, "bold": True, "italic": False},
+        {"text": following["text"], "bbox": following["bbox"], "font_size": 10,
+         "font_weight": 400, "bold": False, "italic": False},
+    ]
+    analysis, annotations = detect_document_structure(
+        {1: [preceding, title, following]}, total_pages=1,
+        typography_by_page={1: typography},
+    )
+    assert analysis["heading_count"] == 1
+    assert annotations[1][0]["kind"] == "styled_heading"
+    assert annotations[1][0]["chapter_start"] is False
