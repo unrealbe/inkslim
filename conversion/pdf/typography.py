@@ -66,10 +66,14 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                             else container_transform.multiply(parent_matrix)
                         )
                         container = getattr(container, "container", None)
-                    # Font size is measured along the text's vertical axis.
-                    # Horizontal-only stretching must not inflate the apparent
-                    # point size used by the heading classifier.
-                    candidate_scale = math.hypot(matrix.c, matrix.d)
+                    # Measure the transformed text height perpendicular to
+                    # its baseline. The raw vertical vector includes shear, so
+                    # its length alone overstates the font size on skewed text.
+                    baseline_scale = math.hypot(matrix.a, matrix.b)
+                    determinant = abs(matrix.a * matrix.d - matrix.b * matrix.c)
+                    candidate_scale = (
+                        determinant / baseline_scale if baseline_scale > 0 else 0.0
+                    )
                     if math.isfinite(candidate_scale) and candidate_scale > 0:
                         effective_scale = candidate_scale
                 except (AttributeError, TypeError, ValueError, OverflowError):
@@ -82,12 +86,23 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                     # page coordinates before matching reconstructed text.
                     x0, y0, x1, y1 = container_transform.on_rect(x0, y0, x1, y1)
                 font_size *= effective_scale
-                font = obj.get_font()
-                font_name = str(font.get_base_name() or "") if font is not None else ""
+                # Font metadata is optional. A damaged/unsupported font
+                # must not discard otherwise valid text geometry and size.
+                font_name = ""
+                weight = 400
                 try:
-                    weight = int(font.get_weight()) if font is not None else 400
-                except (AttributeError, TypeError, ValueError):
-                    weight = 400
+                    font = obj.get_font()
+                except Exception:
+                    font = None
+                if font is not None:
+                    try:
+                        font_name = str(font.get_base_name() or "")
+                    except Exception:
+                        font_name = ""
+                    try:
+                        weight = int(font.get_weight())
+                    except Exception:
+                        weight = 400
                 normalized_name = font_name.casefold()
                 # PDFium may report weight 0 (unknown) for embedded/base-14
                 # fonts. Font naming is a useful independent fallback.
@@ -107,7 +122,10 @@ def extract_page_typography(page: Any) -> list[dict[str, Any]]:
                     "font_weight": weight,
                     "bold": bold,
                     "font_name": font_name,
-                    "italic": any(token in normalized_name for token in ("italic", "oblique", "kursiv")),
+                    "italic": (
+                        any(token in normalized_name for token in ("italic", "oblique", "kursiv"))
+                        or normalized_name.endswith(("-it", "-boldit", "-semiboldit"))
+                    ),
                 })
             except Exception as exc:
                 logger.debug("Skipping unreadable PDF text-object typography: %s", exc)
