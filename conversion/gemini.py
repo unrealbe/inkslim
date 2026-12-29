@@ -270,21 +270,25 @@ def extract_structure_candidates(
             step = (len(items) - 1) / (limit - 1)
             return [items[round(index * step)] for index in range(limit)]
 
-        annotated = [
-            c for c in candidates if c["role"] in {"chapter_start", "heading"}
-        ]
+        chapter_starts = [c for c in candidates if c["role"] == "chapter_start"]
+        annotated_headings = [c for c in candidates if c["role"] == "heading"]
         semantic = [c for c in candidates if c["role"] == "semantic_section_hint"]
         remaining = [
             c for c in candidates
             if c["role"] not in {"chapter_start", "heading", "semantic_section_hint"}
         ]
-        selected_annotated = sample_evenly(annotated, max_candidates)
-        slots = max(0, max_candidates - len(selected_annotated))
+        # Explicit chapter boundaries have the highest preservation priority:
+        # dropping one can remove a real EPUB navigation boundary. Only sample
+        # them when they alone exceed the entire budget.
+        selected_chapters = sample_evenly(chapter_starts, max_candidates)
+        slots = max(0, max_candidates - len(selected_chapters))
+        selected_headings = sample_evenly(annotated_headings, slots)
+        slots = max(0, slots - len(selected_headings))
         selected_semantic = sample_evenly(semantic, slots)
-        slots = max(0, max_candidates - len(selected_annotated) - len(selected_semantic))
+        slots = max(0, slots - len(selected_semantic))
         selected_remaining = sample_evenly(remaining, slots)
         candidates = sorted(
-            selected_annotated + selected_semantic + selected_remaining,
+            selected_chapters + selected_headings + selected_semantic + selected_remaining,
             key=lambda item: (item["page_number"], item["paragraph_index"]),
         )
 
