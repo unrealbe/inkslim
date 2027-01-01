@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -306,9 +307,10 @@ def test_extract_page_typography_uses_pdfium_italic_metadata(
         assert isinstance(font, FakeFont)
         return flags
 
-    def fake_get_italic_angle(font):
+    def fake_get_italic_angle(font, angle_out):
         assert isinstance(font, FakeFont)
-        return italic_angle
+        ctypes.cast(angle_out, ctypes.POINTER(ctypes.c_int)).contents.value = italic_angle
+        return 1
 
     monkeypatch.setattr(pdfium.raw, "FPDFFont_GetFlags", fake_get_flags)
     monkeypatch.setattr(pdfium.raw, "FPDFFont_GetItalicAngle", fake_get_italic_angle)
@@ -341,7 +343,12 @@ def test_pdfium_raw_font_metadata_api_accepts_real_pdfium_font(tmp_path):
                 )
                 font = text_object.get_font()
                 flags = pdfium.raw.FPDFFont_GetFlags(font)
-                italic_angle = pdfium.raw.FPDFFont_GetItalicAngle(font)
+                angle = ctypes.c_int()
+                angle_available = pdfium.raw.FPDFFont_GetItalicAngle(
+                    font, ctypes.byref(angle)
+                )
+                assert angle_available
+                italic_angle = angle.value
             finally:
                 text_page.close()
         finally:
