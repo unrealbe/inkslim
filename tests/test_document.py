@@ -721,3 +721,72 @@ def test_prologue_before_story_keeps_its_navigation_title():
         title="The Main Story",
     )
     assert [chapter.title for chapter in doc.chapters] == ["Prologue", "The Main Story"]
+
+
+
+def test_styled_visual_heading_is_inline_and_never_promoted_to_navigation():
+    body = " ".join(["Ordinary body text follows the visually styled title."] * 25)
+    cleaned_pages = {1: [
+        _para(1, "Why Lonny Can't Read and Doesn't Give a Flip"),
+        _para(2, body),
+    ]}
+    structure = {"heading_count": 1, "chapter_count": 0, "chapters": []}
+    annotations = {1: [{
+        "paragraph_index": 1,
+        "text": "Why Lonny Can't Read and Doesn't Give a Flip",
+        "kind": "styled_heading",
+        "chapter_start": False,
+    }]}
+
+    doc = build_document_model(
+        cleaned_pages, structure, annotations, total_pages=1, title="The Book",
+    )
+
+    assert len(doc.chapters) == 1
+    assert doc.chapters[0].title == "The Book"
+    assert doc.chapters[0].paragraphs[0].text == annotations[1][0]["text"]
+    assert doc.chapters[0].paragraphs[0].kind == "h3"
+    assert doc.chapters[0].paragraphs[1].text == body
+    assert doc.chapters[0].paragraphs[1].kind == "p"
+
+
+def test_structure_analysis_checkpoint_accepts_schema_v7(tmp_path):
+    from conversion.storage import JobWorkspace
+
+    workspace = JobWorkspace(tmp_path / "schema-v7")
+    workspace.create()
+    analysis = {"schema_version": 7, "total_pages": 1, "chapters": []}
+    workspace.save_structure_analysis(analysis)
+    assert workspace.load_structure_analysis() == analysis
+
+
+def test_repeated_running_title_style_does_not_create_fallback_chapters():
+    running_title = "The House on the Hill"
+    body = " ".join(["Ordinary body text continues here."] * 150)
+    cleaned_pages = {
+        page: [
+            _para(1, running_title, bbox=(0.12, 0.12, 0.88, 0.15)),
+            _para(2, body, bbox=(0.1, 0.30, 0.9, 0.55)),
+        ]
+        for page in range(1, 6)
+    }
+    page_annotations = {
+        page: [{
+            "paragraph_index": 1,
+            "text": running_title,
+            "kind": "styled_heading",
+            "chapter_start": False,
+            "reason": "repeated_running_title",
+        }]
+        for page in range(1, 6)
+    }
+    doc = build_document_model(
+        cleaned_pages,
+        {"heading_count": 5, "chapter_count": 0, "chapters": []},
+        page_annotations,
+        total_pages=5,
+        title="The House on the Hill",
+    )
+    assert len(doc.chapters) == 1
+    assert doc.chapters[0].title == "The House on the Hill"
+    assert sum(p.kind == "h3" for p in doc.chapters[0].paragraphs) == 5

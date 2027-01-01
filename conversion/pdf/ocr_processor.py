@@ -6,6 +6,7 @@ import logging
 import math
 import os
 from pathlib import Path
+from typing import Any
 
 import pypdfium2 as pdfium
 
@@ -34,6 +35,7 @@ from ..epub.generator import generate_job_epub
 from .analyzer import PdfAnalysisError, open_pdf_document
 from .models import PageDecision
 from .renderer import PDFRenderLimits, RenderPlanError, render_pdf_page
+from .typography import extract_page_typography
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +62,54 @@ def _ocr_cache_matches_threshold(cache: dict, current_threshold: float) -> bool:
             abs_tol=1e-9,
         )
     )
+
+
+def _extract_document_typography(
+    document, total_pages: int, store, job_id: str,
+    *, stitched_pages: dict[int, list[dict[str, Any]]] | None = None,
+):
+    """Extract typography only where native paragraphs can use it.
+
+    OCR-only and empty pages cannot match PDF text-object typography. Skipping
+    them avoids expensive per-object extraction for scanned pages.
+    """
+    typography_by_page = {}
+    for page_index in range(total_pages):
+        page_number = page_index + 1
+        if store.is_cancel_requested(job_id):
+            raise JobCancelled(
+                f"Cancellation requested before typography page {page_number}"
+            )
+        page_paragraphs = (stitched_pages or {}).get(page_number, [])
+        sources = [
+            paragraph.get("source")
+            for paragraph in page_paragraphs
+            if isinstance(paragraph, dict)
+        ]
+        if not page_paragraphs or (
+            sources and all(source is not None and source != "native" for source in sources)
+        ):
+            typography_by_page[page_number] = []
+            continue
+        page = None
+        try:
+            # Page acquisition can fail for a damaged page even when its
+            # persisted text checkpoints are still usable. Typography is
+            # optional, so acquisition and extraction share the same fallback.
+            page = document[page_index]
+            typography_by_page[page_number] = extract_page_typography(page)
+        except Exception as exc:
+            # Typography is an enhancement only. A malformed text object or
+            # page-open failure must not prevent an otherwise valid conversion.
+            logger.warning(
+                "Could not extract PDF typography for page %s of job %s: %s",
+                page_number, job_id, exc,
+            )
+            typography_by_page[page_number] = []
+        finally:
+            if page is not None:
+                page.close()
+    return typography_by_page
 
 
 class PdfOcrJobProcessor:
@@ -417,8 +467,13 @@ class PdfOcrJobProcessor:
                     # Gemini structure suggestions are derived from the structure
                     # and annotations. Never reuse them when either is rebuilt.
                     workspace.invalidate_structure_derived_outputs()
+                    typography_by_page = _extract_document_typography(
+                        document, total_pages, store, job.id,
+                        stitched_pages=stitched_pages,
+                    )
                     structure, page_annotations = detect_document_structure(
-                        stitched_pages, total_pages=total_pages
+                        stitched_pages, total_pages=total_pages,
+                        typography_by_page=typography_by_page,
                     )
                     if self.gemini_api_key:
                         cached_ai = workspace.load_ai_structure_analysis()

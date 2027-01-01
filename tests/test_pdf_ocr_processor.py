@@ -84,7 +84,7 @@ def test_worker_runs_ocr_after_analysis_and_saves_page_result(tmp_path):
     assert stitched[0][1][0]["text"] == "Dit is herkende tekst"
     assert structure is not None
     assert structure["chapter_count"] == 0
-    assert structure["schema_version"] == 5
+    assert structure["schema_version"] == 7
     assert structure["paragraph_stitching_schema_version"] == 1
     assert page_structure == []
 
@@ -348,3 +348,118 @@ def test_old_marginalia_checkpoint_rebuilds_cleaned_and_derived_outputs(tmp_path
     assert cleaned[0]["text"] == "Dit is herkende tekst"
     assert stitched is not None
     assert "STALE CLEANED TEXT" not in str(stitched)
+
+
+
+def test_typography_extraction_honors_cancellation_between_pages(monkeypatch):
+    from conversion.pdf import ocr_processor
+    from conversion.worker import JobCancelled
+
+    class FakePage:
+        def __init__(self, number):
+            self.number = number
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class FakeDocument:
+        def __init__(self):
+            self.pages = [FakePage(1), FakePage(2)]
+
+        def __getitem__(self, index):
+            return self.pages[index]
+
+    class CancellingStore:
+        def __init__(self):
+            self.checks = 0
+
+        def is_cancel_requested(self, _job_id):
+            self.checks += 1
+            return self.checks == 2
+
+    document = FakeDocument()
+    extracted = []
+    monkeypatch.setattr(
+        ocr_processor, "extract_page_typography",
+        lambda page: extracted.append(page.number) or [],
+    )
+
+    with pytest.raises(JobCancelled, match="typography page 2"):
+        ocr_processor._extract_document_typography(
+            document, 2, CancellingStore(), "job-123",
+            stitched_pages={
+                1: [{"source": "native", "text": "first page"}],
+                2: [{"source": "native", "text": "second page"}],
+            },
+        )
+
+    assert extracted == [1]
+    assert document.pages[0].closed is True
+    assert document.pages[1].closed is False
+
+
+
+def test_typography_extraction_skips_ocr_only_and_empty_pages(monkeypatch):
+    class FakePage:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class FakeDocument:
+        def __init__(self, count):
+            self.pages = [FakePage() for _ in range(count)]
+
+        def __getitem__(self, index):
+            return self.pages[index]
+
+    class FakeStore:
+        def is_cancel_requested(self, job_id):
+            return False
+
+    document = FakeDocument(3)
+    calls = []
+
+    def fake_extract(page):
+        calls.append(page)
+        return [{"bbox": (0.1, 0.1, 0.9, 0.2), "font_size": 10,
+                 "text_length": 12, "bold": False, "italic": False}]
+
+    monkeypatch.setattr(ocr_processor, "extract_page_typography", fake_extract)
+    result = ocr_processor._extract_document_typography(
+        document, 3, FakeStore(), "job",
+        stitched_pages={
+            1: [{"source": "tesseract", "text": "OCR-only paragraph"}],
+            2: [{"source": "native", "text": "Native paragraph"}],
+            3: [],
+        },
+    )
+
+    assert result[1] == []
+    assert len(result[2]) == 1
+    assert result[3] == []
+    assert calls == [document.pages[1]]
+    assert document.pages[0].closed is False
+    assert document.pages[1].closed is True
+    assert document.pages[2].closed is False
+
+
+def test_typography_page_open_failure_falls_back_to_empty_records():
+    class BrokenDocument:
+        def __getitem__(self, _index):
+            raise RuntimeError("page cannot be opened")
+
+    class FakeStore:
+        def is_cancel_requested(self, _job_id):
+            return False
+
+    result = ocr_processor._extract_document_typography(
+        BrokenDocument(), 1, FakeStore(), "job-page-open",
+        stitched_pages={
+            1: [{"source": "native", "text": "A valid stored paragraph"}],
+        },
+    )
+
+    assert result == {1: []}

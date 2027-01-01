@@ -1116,3 +1116,234 @@ def test_contents_page_detection_accepts_roman_page_numbers_with_contents_headin
     ]
 
     assert _is_contents_page(numbered_contents)
+
+
+
+def test_styled_headings_are_context_only_not_gemini_candidates():
+    stitched = {
+        1: [
+            {"paragraph_index": 0, "text": "A visually styled inline heading"},
+            {"paragraph_index": 1, "text": "The narrative begins below it."},
+        ],
+    }
+    annotations = {
+        1: [{
+            "paragraph_index": 0, "text": "A visually styled inline heading",
+            "kind": "styled_heading", "chapter_start": False,
+        }],
+    }
+    candidates = extract_structure_candidates(
+        stitched, {"chapters": [], "excluded_pages": []}, annotations, 1,
+    )
+    assert all(item["paragraph_index"] != 0 for item in candidates)
+
+
+def test_gemini_cannot_promote_styled_heading_to_navigation_chapter():
+    stitched = {
+        1: [
+            {"paragraph_index": 0, "text": "Why Lonny Can't Read and Doesn't Give a Flip"},
+            {"paragraph_index": 1, "text": "The story follows below."},
+        ],
+    }
+    annotations = {
+        1: [{
+            "paragraph_index": 0,
+            "text": "Why Lonny Can't Read and Doesn't Give a Flip",
+            "kind": "styled_heading", "chapter_start": False,
+        }],
+    }
+    structure, updated = apply_gemini_structure_refinement(
+        stitched,
+        {"chapters": [], "excluded_pages": [], "heading_count": 1},
+        annotations,
+        {"confidence": 0.99, "chapters": [
+            {"page_number": 1, "paragraph_index": 0,
+             "title": "Why Lonny Can't Read and Doesn't Give a Flip", "kind": "chapter"},
+            {"page_number": 1, "paragraph_index": 1,
+             "title": "The story follows below", "kind": "story"},
+        ]},
+        total_pages=1,
+    )
+
+    assert [(item["paragraph_index"], item["kind"]) for item in structure["chapters"]] == [
+        (1, "story"),
+    ]
+    assert updated[1][0]["kind"] == "styled_heading"
+    assert updated[1][0]["chapter_start"] is False
+
+
+def test_candidate_limit_caps_even_when_annotated_headings_exceed_it():
+    paragraphs = [
+        {"paragraph_index": index, "text": f"HEADING {index}"}
+        for index in range(20)
+    ]
+    annotations = {
+        1: [
+            {"paragraph_index": index, "kind": "display_heading", "chapter_start": False}
+            for index in range(20)
+        ],
+    }
+    candidates = extract_structure_candidates(
+        {1: paragraphs}, {"chapters": [], "excluded_pages": []},
+        annotations, 1, max_candidates=5,
+    )
+    assert len(candidates) == 5
+
+
+
+def test_candidate_sampling_never_drops_explicit_chapters_for_display_headings():
+    chapter_count = 121
+    heading_count = 1080
+    paragraphs = [
+        {"paragraph_index": index, "text": f"Chapter {index + 1}"}
+        for index in range(chapter_count)
+    ] + [
+        {"paragraph_index": chapter_count + index, "text": f"DISPLAY HEADING {index}"}
+        for index in range(heading_count)
+    ]
+    annotations = {
+        1: [
+            {"paragraph_index": index, "kind": "chapter_heading", "chapter_start": True}
+            for index in range(chapter_count)
+        ] + [
+            {"paragraph_index": chapter_count + index, "kind": "display_heading", "chapter_start": False}
+            for index in range(heading_count)
+        ],
+    }
+
+    candidates = extract_structure_candidates(
+        {1: paragraphs}, {"chapters": [], "excluded_pages": []},
+        annotations, 1, max_candidates=1200,
+    )
+
+    chapter_candidates = [item for item in candidates if item["role"] == "chapter_start"]
+    assert len(candidates) == 1200
+    assert len(chapter_candidates) == chapter_count
+    assert {item["paragraph_index"] for item in chapter_candidates} == set(range(chapter_count))
+
+
+
+def test_large_visual_page_opening_title_remains_eligible_for_gemini_chapter_detection():
+    stitched = {
+        1: [
+            {"paragraph_index": 0, "text": "The House on the Hill"},
+            {"paragraph_index": 1, "text": "He never left"},
+        ],
+    }
+    annotations = {
+        1: [{
+            "paragraph_index": 0, "text": "The House on the Hill",
+            "kind": "display_heading", "chapter_start": False,
+        }],
+    }
+    candidates = extract_structure_candidates(
+        stitched, {"chapters": [], "excluded_pages": []}, annotations, 1,
+    )
+    assert any(item["paragraph_index"] == 0 and item["role"] == "heading"
+               for item in candidates)
+
+    structure, updated = apply_gemini_structure_refinement(
+        stitched,
+        {"chapters": [], "excluded_pages": [], "heading_count": 1},
+        annotations,
+        {"confidence": 0.97, "chapters": [{
+            "page_number": 1, "paragraph_index": 0,
+            "title": "The House on the Hill", "kind": "story",
+        }]},
+        total_pages=1,
+    )
+    assert [(item["page_number"], item["paragraph_index"], item["kind"])
+            for item in structure["chapters"]] == [(1, 0, "story")]
+    assert updated[1][0]["chapter_start"] is True
+
+
+def test_gemini_refinement_is_skipped_when_heuristic_chapters_exceed_candidate_cap(monkeypatch):
+    import conversion.gemini as gemini
+
+    chapters = [
+        {"chapter_index": index + 1, "page_number": index + 1,
+         "paragraph_index": 0, "title": f"Chapter {index + 1}"}
+        for index in range(1201)
+    ]
+    structure = {"chapters": chapters, "excluded_pages": []}
+    annotations = {
+        index + 1: [{
+            "paragraph_index": 0, "text": f"Chapter {index + 1}",
+            "kind": "chapter_heading", "chapter_start": True,
+        }]
+        for index in range(1201)
+    }
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("Gemini must not receive an incomplete chapter candidate set")
+
+    monkeypatch.setattr(gemini, "call_gemini_generate_content", fail_if_called)
+    result = gemini.query_gemini_structure(
+        {index + 1: [{"paragraph_index": 0, "text": f"Chapter {index + 1}"}]
+         for index in range(1201)},
+        structure, annotations, total_pages=1201, api_key="test-key",
+    )
+    assert result["chapters"] == []
+    assert result["reasoning"] == "heuristic_chapter_count_exceeds_candidate_limit"
+    preserved, _ = gemini.apply_gemini_structure_refinement(
+        {index + 1: [{"paragraph_index": 0, "text": f"Chapter {index + 1}"}]
+         for index in range(1201)},
+        structure, annotations, result, total_pages=1201,
+    )
+    assert preserved["chapters"] == chapters
+    assert preserved["ai_refined"] is False
+    assert preserved["ai_skipped_reason"] == "heuristic_chapter_count_exceeds_candidate_limit"
+
+
+def test_styled_semantic_section_title_remains_gemini_candidate():
+    stitched = {
+        18: [
+            {"paragraph_index": 0, "text": "About the Author"},
+            {"paragraph_index": 1, "text": "The author biography begins here."},
+        ],
+    }
+    annotations = {
+        18: [{
+            "paragraph_index": 0, "text": "About the Author",
+            "kind": "styled_heading", "chapter_start": False,
+        }],
+    }
+
+    candidates = extract_structure_candidates(
+        stitched, {"chapters": [], "excluded_pages": []},
+        annotations, 20,
+    )
+
+    heading = next(item for item in candidates if item["paragraph_index"] == 0)
+    assert heading["role"] == "semantic_section_hint"
+    assert heading["context_after"] == "The author biography begins here."
+
+
+def test_gemini_can_promote_styled_semantic_section_title_to_navigation():
+    stitched = {
+        18: [
+            {"paragraph_index": 0, "text": "An Extract from Leviathan"},
+            {"paragraph_index": 1, "text": "The excerpt begins with this paragraph."},
+        ],
+    }
+    annotations = {
+        18: [{
+            "paragraph_index": 0, "text": "An Extract from Leviathan",
+            "kind": "styled_heading", "chapter_start": False,
+        }],
+    }
+    structure, updated = apply_gemini_structure_refinement(
+        stitched,
+        {"chapters": [], "excluded_pages": [], "heading_count": 1},
+        annotations,
+        {"confidence": 0.97, "chapters": [{
+            "page_number": 18, "paragraph_index": 0,
+            "title": "An Extract from Leviathan", "kind": "excerpt",
+        }]},
+        total_pages=20,
+    )
+
+    assert structure["chapter_count"] == 1
+    assert structure["chapters"][0]["kind"] == "excerpt"
+    assert updated[18][0]["kind"] == "chapter_heading"
+    assert updated[18][0]["chapter_start"] is True

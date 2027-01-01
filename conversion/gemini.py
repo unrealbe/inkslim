@@ -200,6 +200,17 @@ def extract_structure_candidates(
                 continue
 
             annot = existing_headings.get((page_number, p_idx))
+            is_semantic_hint = (
+                len(text) <= 120 and bool(_SEMANTIC_SECTION_HINT.match(text))
+            )
+            # Visually styled headings are normally inline-only. Recognized
+            # semantic section titles (author bio, excerpt, glossary, etc.)
+            # remain eligible for Gemini's navigation decision.
+            if (
+                annot and annot.get("kind") == "styled_heading"
+                and not is_semantic_hint
+            ):
+                continue
             is_existing_chapter = bool(annot and annot.get("chapter_start"))
             is_existing_heading = bool(annot)
 
@@ -216,7 +227,6 @@ def extract_structure_candidates(
             )
 
             # Selection rules for candidates
-            is_semantic_hint = len(text) <= 120 and bool(_SEMANTIC_SECTION_HINT.match(text))
             is_candidate = (
                 is_existing_heading
                 or is_existing_chapter
@@ -230,10 +240,12 @@ def extract_structure_candidates(
                 role = "body"
                 if is_existing_chapter:
                     role = "chapter_start"
+                elif is_semantic_hint:
+                    # Preserve semantic section intent even when the paragraph
+                    # also has a visual-heading annotation.
+                    role = "semantic_section_hint"
                 elif is_existing_heading:
                     role = "heading"
-                elif is_semantic_hint:
-                    role = "semantic_section_hint"
                 elif is_top_of_page_candidate:
                     role = "top_of_page"
                 elif is_early_page and paragraph_position <= 2:
@@ -252,18 +264,9 @@ def extract_structure_candidates(
                 })
 
     if len(candidates) > max_candidates:
-        # Preserve every heading already identified by deterministic analysis.
-        # Semantic text hints are useful but lower priority, followed by
-        # top-of-page and early-page snippets.
-        annotated_headings = [
-            c for c in candidates if c["role"] in {"chapter_start", "heading"}
-        ]
-        semantic_hints = [c for c in candidates if c["role"] == "semantic_section_hint"]
-        remaining = [
-            c for c in candidates
-            if c["role"] not in {"chapter_start", "heading", "semantic_section_hint"}
-        ]
-
+        # Apply the cap to the final outbound set, including deterministic
+        # headings. Even a document with thousands of annotated headings must
+        # not bypass the request-size contract.
         def sample_evenly(items: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
             if limit <= 0:
                 return []
@@ -274,15 +277,26 @@ def extract_structure_candidates(
             step = (len(items) - 1) / (limit - 1)
             return [items[round(index * step)] for index in range(limit)]
 
-        semantic_hints = sample_evenly(
-            semantic_hints, max(0, max_candidates - len(annotated_headings))
-        )
-        remaining_slots = max(
-            0, max_candidates - len(annotated_headings) - len(semantic_hints)
-        )
+        chapter_starts = [c for c in candidates if c["role"] == "chapter_start"]
+        annotated_headings = [c for c in candidates if c["role"] == "heading"]
+        semantic = [c for c in candidates if c["role"] == "semantic_section_hint"]
+        remaining = [
+            c for c in candidates
+            if c["role"] not in {"chapter_start", "heading", "semantic_section_hint"}
+        ]
+        # Explicit chapter boundaries have the highest preservation priority:
+        # dropping one can remove a real EPUB navigation boundary. Only sample
+        # them when they alone exceed the entire budget.
+        selected_chapters = sample_evenly(chapter_starts, max_candidates)
+        slots = max(0, max_candidates - len(selected_chapters))
+        selected_headings = sample_evenly(annotated_headings, slots)
+        slots = max(0, slots - len(selected_headings))
+        selected_semantic = sample_evenly(semantic, slots)
+        slots = max(0, slots - len(selected_semantic))
+        selected_remaining = sample_evenly(remaining, slots)
         candidates = sorted(
-            annotated_headings + semantic_hints + sample_evenly(remaining, remaining_slots),
-            key=lambda x: (x["page_number"], x["paragraph_index"]),
+            selected_chapters + selected_headings + selected_semantic + selected_remaining,
+            key=lambda item: (item["page_number"], item["paragraph_index"]),
         )
 
     return candidates
@@ -371,6 +385,25 @@ def query_gemini_structure(
     base_url: str = DEFAULT_GEMINI_BASE_URL,
 ) -> dict[str, Any]:
     """Query Gemini API to obtain structure and chapter refinement analysis."""
+    # If heuristic chapter boundaries alone exceed the outbound candidate
+    # budget, sampling would hide some of them from Gemini. A partial AI result
+    # could then demote valid chapters that Gemini never had a chance to see.
+    # Preserve the deterministic structure instead of refining an incomplete set.
+    heuristic_chapters = structure_analysis.get("chapters", [])
+    if isinstance(heuristic_chapters, list) and len(heuristic_chapters) > 1200:
+        logger.warning(
+            "Skipping Gemini structure refinement: %s heuristic chapter starts "
+            "exceed the candidate limit",
+            len(heuristic_chapters),
+        )
+        return {
+            # An empty proposal tells apply_gemini_structure_refinement to keep
+            # the complete heuristic chapter list untouched.
+            "chapters": [],
+            "confidence": 0.0,
+            "reasoning": "heuristic_chapter_count_exceeds_candidate_limit",
+        }
+
     candidates = extract_structure_candidates(
         stitched_pages, structure_analysis, page_annotations, total_pages
     )
@@ -484,6 +517,27 @@ def apply_gemini_structure_refinement(
             if not isinstance(title, str) or not title.strip():
                 continue
 
+            existing_annotation = next(
+                (
+                    annotation for annotation in page_annotations.get(page, [])
+                    if annotation.get("paragraph_index") == p_idx
+                ),
+                None,
+            )
+            source_text = " ".join(
+                str(paragraphs_by_index[p_idx].get("text", "")).split()
+            ).strip()
+            is_semantic_hint = (
+                len(source_text) <= 120
+                and bool(_SEMANTIC_SECTION_HINT.match(source_text))
+            )
+            if (
+                existing_annotation
+                and existing_annotation.get("kind") == "styled_heading"
+                and not is_semantic_hint
+            ):
+                continue
+
             # Gemini can mistake a contents-page entry for the real section.
             # Reject boundaries on pages with multiple independent TOC-style
             # entries; do not reject matching titles elsewhere in the body.
@@ -520,7 +574,11 @@ def apply_gemini_structure_refinement(
             "Gemini structure refinement produced 0 valid chapters; keeping heuristic structure"
         )
         structure_analysis["ai_refined"] = False
-        structure_analysis["ai_skipped_reason"] = "no_valid_chapters_returned"
+        structure_analysis["ai_skipped_reason"] = (
+            "heuristic_chapter_count_exceeds_candidate_limit"
+            if gemini_result.get("reasoning") == "heuristic_chapter_count_exceeds_candidate_limit"
+            else "no_valid_chapters_returned"
+        )
         return structure_analysis, page_annotations
 
     # Build refined chapter list
