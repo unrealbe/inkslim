@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import math
 from typing import Any
@@ -149,12 +150,14 @@ def extract_page_typography(page: Any) -> list[TypographyRecord]:
                     except Exception:
                         font_flags = 0
                     try:
-                        # FPDFFont_GetItalicAngle returns the angle directly
-                        # (degrees counterclockwise from vertical), not via an
-                        # output pointer.
-                        italic_angle = float(
-                            pdfium.raw.FPDFFont_GetItalicAngle(font)
-                        )
+                        # PDFium writes the italic angle (degrees
+                        # counterclockwise from vertical) through an output
+                        # pointer and returns whether the call succeeded.
+                        angle = ctypes.c_int()
+                        if pdfium.raw.FPDFFont_GetItalicAngle(
+                            font, ctypes.byref(angle)
+                        ):
+                            italic_angle = float(angle.value)
                     except Exception:
                         italic_angle = 0.0
                 # PDFium's FPDF_FONT_ITALIC flag is bit 6 (0x40).
