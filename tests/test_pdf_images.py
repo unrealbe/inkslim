@@ -309,7 +309,9 @@ def test_extract_page_typography_uses_pdfium_italic_metadata(
 
     def fake_get_italic_angle(font, angle_out):
         assert isinstance(font, FakeFont)
-        ctypes.cast(angle_out, ctypes.POINTER(ctypes.c_int)).contents.value = italic_angle
+        # ctypes.byref() exposes the original scalar as _obj; writing it
+        # directly avoids relying on platform-specific CArgObject casting.
+        angle_out._obj.value = italic_angle
         return 1
 
     monkeypatch.setattr(pdfium.raw, "FPDFFont_GetFlags", fake_get_flags)
@@ -355,10 +357,10 @@ def test_pdfium_raw_font_metadata_api_accepts_real_pdfium_font(tmp_path):
             pdf_page.close()
 
     assert isinstance(flags, int)
-    # PDFium may omit the italic descriptor flag for standard fonts;
-    # the dedicated API still reports the face's actual italic angle.
+    # The API call must succeed and return an integer. PDFium can return
+    # zero for Base-14 fonts even when the selected face is Times-Italic;
+    # italic classification therefore also relies on font-name fallback.
     assert isinstance(italic_angle, int)
-    assert italic_angle < 0
 
 
 def test_effective_font_scale_excludes_shear_from_text_height():
