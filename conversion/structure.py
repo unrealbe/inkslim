@@ -11,7 +11,7 @@ import re
 import unicodedata
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 # Headings that are recognized only by their shape (a leading number, or short capitals) are
 # accepted from OCR text only when the OCR was reasonably sure about it. Artwork, spines and
 # logos give fragments such as "4 x Pa > a x oe I z m" that otherwise become chapters.
@@ -444,6 +444,58 @@ def _classify(
     }
 
 
+
+def _repeated_running_title_keys(
+    pages: dict[int, list[dict[str, Any]]], *, total_pages: int
+) -> set[tuple[int, int]]:
+    """Identify identical native-text titles repeated at stable top-page positions.
+
+    Running titles can sit just below the legacy marginalia cutoff. Use a
+    document-level repetition check so visually large headers are not promoted
+    to separate EPUB chapters merely because they survive page cleanup.
+    """
+    minimum_pages = max(3, math.ceil(total_pages * 0.20))
+    occurrences: dict[str, list[tuple[int, int, float, float]]] = {}
+    for page_number, paragraphs in pages.items():
+        for paragraph in paragraphs:
+            if paragraph.get("source") != "native":
+                continue
+            text = paragraph.get("text")
+            box = _bbox(paragraph)
+            if not isinstance(text, str) or box is None:
+                continue
+            clean = " ".join(text.split())
+            words = clean.split()
+            if not 2 <= len(words) <= 10 or not 3 <= len(clean) <= 100:
+                continue
+            center_x = (box[0] + box[2]) / 2
+            center_y = (box[1] + box[3]) / 2
+            # Running titles belong near the top edge; genuine mid-page
+            # display headings are deliberately outside this repetition rule.
+            if center_y > 0.25:
+                continue
+            key = _normalize(clean)
+            if key:
+                occurrences.setdefault(key, []).append(
+                    (page_number, paragraph.get("paragraph_index"), center_x, center_y)
+                )
+
+    repeated: set[tuple[int, int]] = set()
+    for items in occurrences.values():
+        page_numbers = {item[0] for item in items}
+        if len(page_numbers) < minimum_pages:
+            continue
+        xs = [item[2] for item in items]
+        ys = [item[3] for item in items]
+        if max(xs) - min(xs) > 0.10 or max(ys) - min(ys) > 0.035:
+            continue
+        repeated.update(
+            (page_number, paragraph_index)
+            for page_number, paragraph_index, _, _ in items
+            if type(paragraph_index) is int and paragraph_index >= 0
+        )
+    return repeated
+
 def detect_document_structure(
     pages: dict[int, list[dict[str, Any]]], *, total_pages: int,
     typography_by_page: dict[int, list[Any]] | None = None,
@@ -511,6 +563,23 @@ def detect_document_structure(
                 annotation["chapter_index"] = chapter["chapter_index"]
             page_annotations.append(annotation)
         annotations[page_number] = page_annotations
+
+    # A large repeated running title may otherwise be mistaken for a
+    # chapter-opening display heading by the document-model fallback. Keep its
+    # visual emphasis inline, but remove chapter eligibility.
+    repeated_running_titles = _repeated_running_title_keys(
+        pages, total_pages=total_pages
+    )
+    for page_number, page_annotations in annotations.items():
+        for annotation in page_annotations:
+            key = (page_number, annotation.get("paragraph_index"))
+            if (
+                key in repeated_running_titles
+                and annotation.get("reason") == "large_visual_page_opening_title"
+            ):
+                annotation["kind"] = "styled_heading"
+                annotation["confidence"] = 0.84
+                annotation["reason"] = "repeated_running_title"
 
     analysis = {
         "schema_version": SCHEMA_VERSION,
