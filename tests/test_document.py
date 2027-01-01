@@ -750,12 +750,12 @@ def test_styled_visual_heading_is_inline_and_never_promoted_to_navigation():
     assert doc.chapters[0].paragraphs[1].kind == "p"
 
 
-def test_structure_analysis_checkpoint_accepts_schema_v6(tmp_path):
+def test_structure_analysis_checkpoint_accepts_schema_v7(tmp_path):
     from conversion.storage import JobWorkspace
 
-    workspace = JobWorkspace(tmp_path / "schema-v6")
+    workspace = JobWorkspace(tmp_path / "schema-v7")
     workspace.create()
-    analysis = {"schema_version": 6, "total_pages": 1, "chapters": []}
+    analysis = {"schema_version": 7, "total_pages": 1, "chapters": []}
     workspace.save_structure_analysis(analysis)
     assert workspace.load_structure_analysis() == analysis
 
