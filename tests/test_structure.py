@@ -676,3 +676,45 @@ def test_large_visual_heading_in_page_body_remains_inline_only():
     assert analysis["heading_count"] == 1
     assert annotations[1][0]["kind"] == "styled_heading"
     assert annotations[1][0]["chapter_start"] is False
+
+
+
+def test_repeated_large_running_titles_are_not_chapter_eligible():
+    pages = {}
+    typography = {}
+    for page_number in range(1, 6):
+        pages[page_number] = [
+            paragraph(
+                1, "The House on the Hill",
+                (0.12, 0.12, 0.88, 0.15),
+            ),
+            paragraph(
+                2, " ".join(["Ordinary body text continues here."] * 30),
+                (0.1, 0.30, 0.9, 0.55),
+            ),
+        ]
+        typography[page_number] = [
+            {
+                "bbox": [0.12, 0.12, 0.88, 0.15],
+                "font_size": 18,
+                "font_weight": 400,
+                "italic": False,
+            },
+            {
+                "bbox": [0.1, 0.30, 0.9, 0.55],
+                "font_size": 10,
+                "font_weight": 400,
+                "italic": False,
+            },
+        ]
+
+    analysis, annotations = detect_document_structure(
+        pages, total_pages=5, typography_by_page=typography,
+    )
+
+    assert analysis["chapter_count"] == 0
+    assert analysis["heading_count"] == 5
+    for page_number in range(1, 6):
+        assert annotations[page_number][0]["kind"] == "styled_heading"
+        assert annotations[page_number][0]["reason"] == "repeated_running_title"
+        assert annotations[page_number][0]["chapter_start"] is False
