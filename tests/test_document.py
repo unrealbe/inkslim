@@ -758,3 +758,35 @@ def test_structure_analysis_checkpoint_accepts_schema_v6(tmp_path):
     analysis = {"schema_version": 6, "total_pages": 1, "chapters": []}
     workspace.save_structure_analysis(analysis)
     assert workspace.load_structure_analysis() == analysis
+
+
+def test_repeated_running_title_style_does_not_create_fallback_chapters():
+    running_title = "The House on the Hill"
+    body = " ".join(["Ordinary body text continues here."] * 150)
+    cleaned_pages = {
+        page: [
+            _para(1, running_title, bbox=(0.12, 0.12, 0.88, 0.15)),
+            _para(2, body, bbox=(0.1, 0.30, 0.9, 0.55)),
+        ]
+        for page in range(1, 6)
+    }
+    page_annotations = {
+        page: [{
+            "paragraph_index": 1,
+            "text": running_title,
+            "kind": "styled_heading",
+            "chapter_start": False,
+            "reason": "repeated_running_title",
+        }]
+        for page in range(1, 6)
+    }
+    doc = build_document_model(
+        cleaned_pages,
+        {"heading_count": 5, "chapter_count": 0, "chapters": []},
+        page_annotations,
+        total_pages=5,
+        title="The House on the Hill",
+    )
+    assert len(doc.chapters) == 1
+    assert doc.chapters[0].title == "The House on the Hill"
+    assert sum(p.kind == "h3" for p in doc.chapters[0].paragraphs) == 5
