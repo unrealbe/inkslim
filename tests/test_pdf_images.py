@@ -311,7 +311,7 @@ def test_extract_page_typography_uses_pdfium_italic_metadata(
         assert isinstance(font, FakeFont)
         # ctypes.byref() exposes the original scalar as _obj; writing it
         # directly avoids relying on platform-specific CArgObject casting.
-        angle_out._obj.value = italic_angle
+        angle_out._obj.value = int(italic_angle)
         return 1
 
     monkeypatch.setattr(pdfium.raw, "FPDFFont_GetFlags", fake_get_flags)
